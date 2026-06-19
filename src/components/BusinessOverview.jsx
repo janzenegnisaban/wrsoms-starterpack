@@ -28,10 +28,10 @@ export default function BusinessOverview({ overview, hourlySales }) {
     <DashboardSection
       id="business-overview"
       title="Quick Business Overview"
-      description="Operational metrics and sales rhythm for today"
+      description="Operational metrics for the current shift"
       icon="overview"
       variant="overview"
-      badge="Today"
+      badge="Shift"
       badgeVariant="primary"
       wide
       footer={

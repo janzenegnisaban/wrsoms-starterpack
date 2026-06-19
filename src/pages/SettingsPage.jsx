@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useShift } from '../context/ShiftContext';
+import { useLogoutFlow } from '../context/LogoutFlowContext';
 import ModuleHeader from '../components/ModuleHeader';
 
 function formatDate(iso) {
@@ -10,10 +11,10 @@ function formatDate(iso) {
 }
 
 export default function SettingsPage() {
-  const { user, users, activityLog, logout, updateAccountCredentials } = useAuth();
+  const { user, users, activityLog, updateAccountCredentials } = useAuth();
   const { isShiftOpen, currentShift } = useShift();
+  const { requestLogout } = useLogoutFlow();
   const isOwner = user?.role === 'owner';
-  const [logoutError, setLogoutError] = useState(null);
 
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({ username: '', password: '', confirmPassword: '' });
@@ -59,14 +60,7 @@ export default function SettingsPage() {
   }
 
   function handleLogout() {
-    if (isShiftOpen) {
-      setLogoutError(
-        `Close shift ${currentShift?.id ?? ''} from Reports first, then log out.`
-      );
-      return;
-    }
-    setLogoutError(null);
-    logout();
+    requestLogout();
   }
 
   const editingAccount = users.find((u) => u.id === editingId);
@@ -88,9 +82,15 @@ export default function SettingsPage() {
             <span className="mod-tag mod-tag--role">{user?.role}</span>
             <p className="mod-table-sub">@{user?.username}</p>
           </div>
-          <button type="button" className="mod-btn mod-btn-danger" onClick={handleLogout}>Logout</button>
+          <button type="button" className="mod-btn mod-btn-danger" onClick={handleLogout}>
+            Log out
+          </button>
         </div>
-        {logoutError && <p className="login-error" style={{ marginTop: 12 }}>{logoutError}</p>}
+        {isShiftOpen && (
+          <p className="mod-section-desc" style={{ marginTop: 12 }}>
+            Logging out ends shift {currentShift?.id} and downloads the PDF report.
+          </p>
+        )}
       </section>
 
       <section className="mod-section">

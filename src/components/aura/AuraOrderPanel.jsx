@@ -143,7 +143,8 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
       customerName: customer.name,
       amount: totals.total,
       method: 'cash',
-      recordedBy: user?.name ?? 'Staff'
+      recordedBy: user?.name ?? 'Staff',
+      shiftId: currentShift?.id ?? null
     });
 
     const typeLabel = ORDER_TYPE_LABELS[orderType] ?? orderType;

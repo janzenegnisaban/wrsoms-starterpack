@@ -1,5 +1,8 @@
-import { useState } from 'react';
-import { getInitialDashboardData } from '../data/mockData';
+import { useMemo, useState } from 'react';
+import { useAppData } from '../context/AppDataContext';
+import { useShift } from '../context/ShiftContext';
+import { useAuth } from '../context/AuthContext';
+import { buildDashboardData } from '../utils/dashboardMetrics';
 import { formatTodayDate } from '../utils/format';
 import Topbar from '../components/Topbar';
 import KpiGrid from '../components/KpiGrid';
@@ -8,36 +11,45 @@ import LowStockPanel from '../components/LowStockPanel';
 import ActiveCustomersPanel from '../components/ActiveCustomersPanel';
 import BusinessOverview from '../components/BusinessOverview';
 
+function formatShiftOpened(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
 export default function Dashboard() {
-  const [data, setData] = useState(getInitialDashboardData);
+  const { orders } = useAppData();
+  const { currentShift, shiftHistory } = useShift();
+  const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
+
+  const previousShift = shiftHistory[0] ?? null;
+
+  const data = useMemo(
+    () => buildDashboardData(orders, { currentShift, previousShift }),
+    [orders, currentShift, previousShift]
+  );
 
   function handleRefresh() {
     setRefreshing(true);
-
-    setTimeout(() => {
-      setData((prev) => ({
-        ...prev,
-        kpis: {
-          ...prev.kpis,
-          todaysSales: {
-            ...prev.kpis.todaysSales,
-            value: prev.kpis.todaysSales.value + Math.floor(Math.random() * 500)
-          },
-          totalOrdersToday: {
-            ...prev.kpis.totalOrdersToday,
-            value: prev.kpis.totalOrdersToday.value + Math.floor(Math.random() * 3)
-          }
-        }
-      }));
-      setRefreshing(false);
-    }, 600);
+    setTimeout(() => setRefreshing(false), 400);
   }
+
+  const shiftSubtitle = currentShift
+    ? `${currentShift.id} · opened ${formatShiftOpened(currentShift.openedAt)}`
+    : 'Open the drawer to start a shift';
 
   return (
     <main className="main aura-page">
       <Topbar
         dateDisplay={formatTodayDate()}
+        shiftDisplay={shiftSubtitle}
+        userName={user?.name}
+        userRole={user?.role}
         refreshing={refreshing}
         onRefresh={handleRefresh}
       />
@@ -48,7 +60,9 @@ export default function Dashboard() {
         <section className="dash-panels-section" aria-label="Operations overview">
           <header className="dash-panels-section-header">
             <h2 className="dash-panels-section-title">Operations</h2>
-            <p className="dash-panels-section-desc">Water station metrics and daily operations overview</p>
+            <p className="dash-panels-section-desc">
+              Live metrics for the current shift — resets when the drawer is opened
+            </p>
           </header>
 
           <div className="dash-panels-grid">

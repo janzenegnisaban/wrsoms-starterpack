@@ -1,14 +1,8 @@
+import { useAuth } from '../../context/AuthContext';
+import { useShift } from '../../context/ShiftContext';
+import { useLogoutFlow } from '../../context/LogoutFlowContext';
 import { WHITE_LABEL_CONFIG } from '../../config/whiteLabel';
-
-const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'grid', enabled: true },
-  { id: 'pos', label: 'Services', icon: 'pos', enabled: true },
-  { id: 'orders', label: 'Orders', icon: 'cart', enabled: true },
-  { id: 'customers', label: 'Customers', icon: 'users', enabled: true },
-  { id: 'payments', label: 'Payments', icon: 'pay', enabled: true },
-  { id: 'reports', label: 'Reports', icon: 'chart', enabled: true },
-  { id: 'settings', label: 'Settings', icon: 'settings', enabled: true }
-];
+import { getNavItemsForRole } from '../../config/navigation';
 
 function NavIcon({ type }) {
   const p = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2 };
@@ -72,6 +66,11 @@ function NavIcon({ type }) {
 }
 
 export default function AuraSidebar({ activePage, onNavigate, mobileOpen = false, onClose }) {
+  const { user } = useAuth();
+  const { isShiftOpen, currentShift } = useShift();
+  const { requestLogout } = useLogoutFlow();
+  const navItems = getNavItemsForRole(user?.role ?? 'staff');
+
   function handleNav(page) {
     onNavigate(page);
     onClose?.();
@@ -88,40 +87,51 @@ export default function AuraSidebar({ activePage, onNavigate, mobileOpen = false
         />
       )}
       <aside className={`aura-sidebar${mobileOpen ? ' aura-sidebar--open' : ''}`}>
-      <div className="aura-brand">
-        <div className="aura-brand-mark">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
-          </svg>
+        <div className="aura-brand">
+          <div className="aura-brand-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            </svg>
+          </div>
+          <div className="aura-brand-text">
+            <span className="aura-brand-name">{WHITE_LABEL_CONFIG.brandName}</span>
+            <span className="aura-brand-sub">Water Station POS</span>
+          </div>
         </div>
-        <div className="aura-brand-text">
-          <span className="aura-brand-name">{WHITE_LABEL_CONFIG.brandName}</span>
-          <span className="aura-brand-sub">Water Station POS</span>
-        </div>
-      </div>
 
-      <nav className="aura-nav">
-        {NAV_ITEMS.map((item) => (
+        <nav className="aura-nav">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`aura-nav-item${activePage === item.id ? ' active' : ''}`}
+              onClick={() => handleNav(item.id)}
+            >
+              <span className="aura-nav-icon">
+                <NavIcon type={item.icon} />
+              </span>
+              <span className="aura-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="aura-sidebar-foot">
+          <div className="aura-station-pill">
+            <span className="aura-station-dot" />
+            {WHITE_LABEL_CONFIG.stationName}
+          </div>
+          {isShiftOpen && (
+            <p className="aura-sidebar-shift">{currentShift?.id ?? 'Shift open'}</p>
+          )}
           <button
-            key={item.id}
             type="button"
-            className={`aura-nav-item${activePage === item.id ? ' active' : ''}`}
-            onClick={() => handleNav(item.id)}
+            className="aura-sidebar-logout"
+            onClick={requestLogout}
+            title="End shift, download PDF report, and log out"
           >
-            <span className="aura-nav-icon">
-              <NavIcon type={item.icon} />
-            </span>
-            <span className="aura-nav-label">{item.label}</span>
+            Log out
           </button>
-        ))}
-      </nav>
-
-      <div className="aura-sidebar-foot">
-        <div className="aura-station-pill">
-          <span className="aura-station-dot" />
-          {WHITE_LABEL_CONFIG.stationName}
         </div>
-      </div>
       </aside>
     </>
   );

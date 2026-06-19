@@ -46,8 +46,8 @@ export default function ShiftPanel() {
         <div>
           <h2 className="mod-section-title">Shift &amp; Cash Drawer</h2>
           <p className="mod-section-desc">
-            Shifts start at login with your starting cash count. Close the shift at end of day to
-            download a PDF with every order, payment, and change given.
+            Shifts start at login with your starting cash count. You can also close a shift from
+            Reports, or log out to end the shift and download the PDF automatically.
           </p>
         </div>
         {isShiftOpen && (

@@ -26,8 +26,8 @@ export function formatReportDate(iso) {
 export function buildShiftReportRows(shift, orders = [], payments = []) {
   const shiftOrders = orders.filter((o) => o.shiftId === shift.id);
   const shiftPayments = payments.filter((p) => {
-    const order = shiftOrders.find((o) => o.id === p.orderId);
-    return order || shiftOrders.some((o) => o.customerName === p.customerName);
+    if (p.shiftId === shift.id) return true;
+    return shiftOrders.some((o) => o.id === p.orderId);
   });
 
   const expectedCash = (shift.startingCash ?? 0) + (shift.totalSales ?? 0);

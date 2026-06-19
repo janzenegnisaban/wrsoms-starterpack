@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
+import { useShift } from '../context/ShiftContext';
 import { ORDER_STATUSES, getStatusMeta } from '../data/mockOrders';
+import { filterOrdersByShift } from '../utils/shiftOrders';
 import { formatCurrencyDecimal } from '../utils/format';
 import ModuleHeader from '../components/ModuleHeader';
 
@@ -56,23 +58,29 @@ function getQuickAction(order) {
 export default function OrdersPage() {
   const { orders, updateOrderStatus } = useAppData();
   const { logActivity } = useAuth();
+  const { currentShift, isShiftOpen } = useShift();
   const [queue, setQueue] = useState('all');
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
 
+  const shiftOrders = useMemo(
+    () => filterOrdersByShift(orders, currentShift?.id),
+    [orders, currentShift?.id]
+  );
+
   const queueCounts = useMemo(() => {
-    const counts = { all: orders.length, waiting: 0, delivery: 0, pickup: 0 };
-    orders.forEach((o) => {
+    const counts = { all: shiftOrders.length, waiting: 0, delivery: 0, pickup: 0 };
+    shiftOrders.forEach((o) => {
       if (matchesQueue(o, 'waiting')) counts.waiting += 1;
       if (matchesQueue(o, 'delivery')) counts.delivery += 1;
       if (matchesQueue(o, 'pickup')) counts.pickup += 1;
     });
     return counts;
-  }, [orders]);
+  }, [shiftOrders]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return orders.filter((o) => {
+    return shiftOrders.filter((o) => {
       if (!matchesQueue(o, queue)) return false;
       if (filter !== 'all' && o.status !== filter) return false;
       if (!q) return true;
@@ -82,7 +90,7 @@ export default function OrdersPage() {
         (o.customerNickname ?? '').toLowerCase().includes(q)
       );
     });
-  }, [orders, queue, filter, search]);
+  }, [shiftOrders, queue, filter, search]);
 
   function handleStatusChange(orderId, status) {
     updateOrderStatus(orderId, status);
@@ -100,7 +108,11 @@ export default function OrdersPage() {
       <ModuleHeader
         badge="Orders"
         title="Order Management"
-        description="Track waiting customers, deliveries, and pickup refills"
+        description={
+          isShiftOpen && currentShift
+            ? `Orders for shift ${currentShift.id} — waiting, delivery, and pickup queue`
+            : 'Open a shift to view and manage orders for this session'
+        }
         action={
           <button type="button" className="mod-btn mod-btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('navigate-pos'))}>
             + Create New Order
@@ -209,12 +221,22 @@ export default function OrdersPage() {
             })}
           </tbody>
         </table>
-        {filtered.length === 0 && <p className="mod-empty">No orders match filters.</p>}
+        {filtered.length === 0 && (
+          <p className="mod-empty">
+            {!isShiftOpen
+              ? 'No active shift. Open a shift from the login screen to start taking orders.'
+              : 'No orders this shift yet. Create one from Sales.'}
+          </p>
+        )}
       </div>
 
       <section className="mod-section">
-        <h2 className="mod-section-title">Order History</h2>
-        <p className="mod-section-desc">{orders.length} total orders recorded</p>
+        <h2 className="mod-section-title">Shift Order History</h2>
+        <p className="mod-section-desc">
+          {isShiftOpen && currentShift
+            ? `${shiftOrders.length} order${shiftOrders.length === 1 ? '' : 's'} recorded for ${currentShift.id}`
+            : 'Shift history appears when a shift is open'}
+        </p>
       </section>
     </main>
   );

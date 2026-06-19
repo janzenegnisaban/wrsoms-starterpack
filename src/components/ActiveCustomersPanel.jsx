@@ -8,7 +8,7 @@ export default function ActiveCustomersPanel({ customers, totalActive }) {
     <DashboardSection
       id="active-customers"
       title="Active Customers"
-      description="Repeat buyers and accounts active today"
+      description="Repeat buyers active this shift"
       icon="customers"
       variant="customers"
       badge={totalActive}

@@ -16,10 +16,12 @@ import SettingsPage from './pages/SettingsPage';
 import OrderPreloadListener from './components/OrderPreloadListener';
 import ShiftOpenGate from './components/ShiftOpenGate';
 import { ShiftProvider } from './context/ShiftContext';
+import { LogoutFlowProvider } from './context/LogoutFlowContext';
+import { isPageAllowed, getDefaultPageForRole } from './config/navigation';
 
 const PAGE_TITLES = {
   dashboard: 'Dashboard',
-  pos: 'Services',
+  pos: 'Sales',
   orders: 'Orders',
   customers: 'Customers',
   payments: 'Payments',
@@ -53,6 +55,13 @@ function AppShell() {
     setNavOpen(false);
   }, [page]);
 
+  useEffect(() => {
+    if (!user?.role) return;
+    if (!isPageAllowed(user.role, page)) {
+      setPage(getDefaultPageForRole(user.role));
+    }
+  }, [user?.role, page]);
+
   function handleNavigate(nextPage) {
     setPage(nextPage);
     setNavOpen(false);
@@ -65,35 +74,37 @@ function AppShell() {
   const showOrderPanel = PAGES_WITH_ORDER_PANEL.includes(page);
 
   return (
-    <ShiftOpenGate>
-      <div className="aura-app">
-        <OrderPreloadListener onNavigateToPos={() => {
-          setPage('pos');
-          setOrderPanelOpen(true);
-        }} />
-        <AuraSidebar
-          activePage={page}
-          onNavigate={handleNavigate}
-          mobileOpen={navOpen}
-          onClose={() => setNavOpen(false)}
-        />
-        <AuraLayout
-          showOrderPanel={showOrderPanel}
-          pageTitle={PAGE_TITLES[page] ?? 'POS'}
-          orderPanelOpen={orderPanelOpen}
-          onToggleOrderPanel={() => setOrderPanelOpen((open) => !open)}
-          onOpenNav={() => setNavOpen(true)}
-        >
-          {page === 'dashboard' && <Dashboard />}
-          {page === 'pos' && <ServiceCatalog />}
-          {page === 'customers' && <CustomersPage />}
-          {page === 'orders' && <OrdersPage />}
-          {page === 'payments' && <PaymentsPage />}
-          {page === 'reports' && <ReportsPage />}
-          {page === 'settings' && <SettingsPage />}
-        </AuraLayout>
-      </div>
-    </ShiftOpenGate>
+    <LogoutFlowProvider>
+      <ShiftOpenGate>
+        <div className="aura-app">
+          <OrderPreloadListener onNavigateToPos={() => {
+            setPage('pos');
+            setOrderPanelOpen(true);
+          }} />
+          <AuraSidebar
+            activePage={page}
+            onNavigate={handleNavigate}
+            mobileOpen={navOpen}
+            onClose={() => setNavOpen(false)}
+          />
+          <AuraLayout
+            showOrderPanel={showOrderPanel}
+            pageTitle={PAGE_TITLES[page] ?? 'POS'}
+            orderPanelOpen={orderPanelOpen}
+            onToggleOrderPanel={() => setOrderPanelOpen((open) => !open)}
+            onOpenNav={() => setNavOpen(true)}
+          >
+            {page === 'dashboard' && <Dashboard />}
+            {page === 'pos' && <ServiceCatalog />}
+            {page === 'customers' && <CustomersPage />}
+            {page === 'orders' && <OrdersPage />}
+            {page === 'payments' && <PaymentsPage />}
+            {page === 'reports' && <ReportsPage />}
+            {page === 'settings' && <SettingsPage />}
+          </AuraLayout>
+        </div>
+      </ShiftOpenGate>
+    </LogoutFlowProvider>
   );
 }
 

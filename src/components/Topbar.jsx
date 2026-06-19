@@ -1,9 +1,14 @@
-export default function Topbar({ dateDisplay, refreshing, onRefresh }) {
+import { getInitials } from '../utils/format';
+
+export default function Topbar({ dateDisplay, shiftDisplay, userName, userRole, refreshing, onRefresh }) {
+  const roleLabel = userRole === 'owner' ? 'Owner' : 'Staff';
+
   return (
     <header className="topbar aura-dash-head">
       <div className="topbar-left">
         <h1 className="page-title">Dashboard</h1>
         <p className="page-subtitle">{dateDisplay}</p>
+        {shiftDisplay && <p className="page-shift-meta">{shiftDisplay}</p>}
       </div>
       <div className="topbar-right">
         <button
@@ -11,6 +16,7 @@ export default function Topbar({ dateDisplay, refreshing, onRefresh }) {
           onClick={onRefresh}
           disabled={refreshing}
           title="Refresh data"
+          type="button"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <polyline points="23 4 23 10 17 10" />
@@ -20,8 +26,8 @@ export default function Topbar({ dateDisplay, refreshing, onRefresh }) {
           Refresh
         </button>
         <div className="user-badge">
-          <div className="user-avatar">O</div>
-          <span>Owner</span>
+          <div className="user-avatar">{getInitials(userName ?? roleLabel)}</div>
+          <span>{userName ?? roleLabel}</span>
         </div>
       </div>
     </header>

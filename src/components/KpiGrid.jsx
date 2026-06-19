@@ -4,8 +4,8 @@ import { formatCurrency } from '../utils/format';
 const KPI_CONFIG = [
   {
     key: 'todaysSales',
-    label: "Today's Sales",
-    description: 'Completed & paid orders',
+    label: 'Shift Sales',
+    description: 'Paid orders this shift',
     iconClass: 'sales',
     variant: 'sales',
     format: formatCurrency,
@@ -13,8 +13,8 @@ const KPI_CONFIG = [
   },
   {
     key: 'totalOrdersToday',
-    label: 'Total Orders Today',
-    description: 'All orders this shift',
+    label: 'Orders This Shift',
+    description: 'Since drawer opened',
     iconClass: 'orders',
     variant: 'orders',
     format: (v) => v.toString(),
@@ -32,7 +32,7 @@ const KPI_CONFIG = [
   {
     key: 'activeCustomers',
     label: 'Active Customers',
-    description: 'Activity today',
+    description: 'This shift',
     iconClass: 'customers',
     variant: 'customers',
     format: (v) => v.toString(),
@@ -44,8 +44,8 @@ export default function KpiGrid({ kpis }) {
   return (
     <section className="dash-kpi-section" aria-label="Key performance indicators">
       <header className="dash-kpi-section-header">
-        <h2 className="dash-kpi-section-title">Today&apos;s Performance</h2>
-        <p className="dash-kpi-section-desc">Live snapshot of sales and operations</p>
+        <h2 className="dash-kpi-section-title">Shift Performance</h2>
+        <p className="dash-kpi-section-desc">Counts from when the cash drawer was opened</p>
       </header>
       <div className="kpi-grid">
         {KPI_CONFIG.map((config) => (

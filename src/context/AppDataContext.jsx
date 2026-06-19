@@ -1,9 +1,24 @@
-import { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
 import { INITIAL_CUSTOMERS, createCustomerId } from '../data/mockCustomers';
-import { INITIAL_ORDERS, createOrderId } from '../data/mockOrders';
-import { INITIAL_PAYMENTS, createPaymentId } from '../data/mockPayments';
+import { createOrderId } from '../data/mockOrders';
+import { createPaymentId } from '../data/mockPayments';
 
 const AppDataContext = createContext(null);
+
+const STORAGE_KEYS = {
+  orders: 'wrsoms_orders',
+  payments: 'wrsoms_payments',
+  customers: 'wrsoms_customers'
+};
+
+function loadStored(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function normalizeGallonCount(value) {
   const n = Number.parseInt(value, 10);
@@ -11,9 +26,23 @@ function normalizeGallonCount(value) {
 }
 
 export function AppDataProvider({ children }) {
-  const [customers, setCustomers] = useState(() => structuredClone(INITIAL_CUSTOMERS));
-  const [orders, setOrders] = useState(() => structuredClone(INITIAL_ORDERS));
-  const [payments, setPayments] = useState(() => structuredClone(INITIAL_PAYMENTS));
+  const [customers, setCustomers] = useState(() =>
+    loadStored(STORAGE_KEYS.customers, structuredClone(INITIAL_CUSTOMERS))
+  );
+  const [orders, setOrders] = useState(() => loadStored(STORAGE_KEYS.orders, []));
+  const [payments, setPayments] = useState(() => loadStored(STORAGE_KEYS.payments, []));
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(customers));
+  }, [customers]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+  }, [orders]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.payments, JSON.stringify(payments));
+  }, [payments]);
 
   const addCustomer = useCallback((data) => {
     const customer = {

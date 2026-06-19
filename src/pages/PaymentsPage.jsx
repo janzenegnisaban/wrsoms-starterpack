@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
+import { useShift } from '../context/ShiftContext';
 import { PAYMENT_METHODS } from '../data/mockServices';
+import { filterOrdersByShift, filterPaymentsByShift } from '../utils/shiftOrders';
 import { formatCurrencyDecimal } from '../utils/format';
 import ModuleHeader from '../components/ModuleHeader';
 
@@ -14,18 +16,29 @@ function formatDate(iso) {
 export default function PaymentsPage() {
   const { payments, orders, recordPayment } = useAppData();
   const { user, logActivity } = useAuth();
+  const { currentShift, isShiftOpen } = useShift();
   const [methodFilter, setMethodFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ orderId: '', amount: '', method: 'cash', customerName: '' });
 
-  const unpaidOrders = orders.filter((o) => o.status !== 'cancelled' && o.paymentMethod === 'credit');
+  const shiftOrders = useMemo(
+    () => filterOrdersByShift(orders, currentShift?.id),
+    [orders, currentShift?.id]
+  );
 
-  const filtered = payments.filter((p) =>
+  const shiftPayments = useMemo(
+    () => filterPaymentsByShift(payments, orders, currentShift?.id),
+    [payments, orders, currentShift?.id]
+  );
+
+  const unpaidOrders = shiftOrders.filter((o) => o.status !== 'cancelled' && o.paymentMethod === 'credit');
+
+  const filtered = shiftPayments.filter((p) =>
     methodFilter === 'all' ? true : p.method === methodFilter
   );
 
-  const cashTotal = payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0);
-  const gcashTotal = payments.filter((p) => p.method === 'gcash').reduce((s, p) => s + p.amount, 0);
+  const cashTotal = shiftPayments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0);
+  const gcashTotal = shiftPayments.filter((p) => p.method === 'gcash').reduce((s, p) => s + p.amount, 0);
 
   function handleRecord(e) {
     e.preventDefault();
@@ -36,7 +49,8 @@ export default function PaymentsPage() {
       customerName: form.customerName,
       amount: Number(form.amount),
       method: form.method,
-      recordedBy: user?.name ?? 'Staff'
+      recordedBy: user?.name ?? 'Staff',
+      shiftId: currentShift?.id ?? null
     });
     logActivity(`Recorded ${form.method} payment: ₱${form.amount} — ${form.customerName}`);
     setShowForm(false);
@@ -48,7 +62,11 @@ export default function PaymentsPage() {
       <ModuleHeader
         badge="Payments"
         title="Payment Tracking"
-        description="Monitor cash, GCash collections and customer balances"
+        description={
+          isShiftOpen && currentShift
+            ? `Payments collected during shift ${currentShift.id}`
+            : 'Open a shift to track payments for this session'
+        }
         action={
           <button type="button" className="mod-btn mod-btn-primary" onClick={() => setShowForm(true)}>
             + Record Payment
@@ -91,11 +109,11 @@ export default function PaymentsPage() {
             <label className="mod-field">
               <span>Order ID</span>
               <select className="aura-input" value={form.orderId} onChange={(e) => {
-                const o = orders.find((x) => x.id === e.target.value);
+                const o = shiftOrders.find((x) => x.id === e.target.value);
                 setForm({ ...form, orderId: e.target.value, customerName: o?.customerName ?? form.customerName, amount: o ? String(o.total) : form.amount });
               }}>
                 <option value="">Manual entry</option>
-                {orders.map((o) => (
+                {shiftOrders.map((o) => (
                   <option key={o.id} value={o.id}>{o.id} — {o.customerName}</option>
                 ))}
               </select>
@@ -148,6 +166,13 @@ export default function PaymentsPage() {
             ))}
           </tbody>
         </table>
+        {filtered.length === 0 && (
+          <p className="mod-empty">
+            {!isShiftOpen
+              ? 'No active shift. Payments appear here once a shift is open.'
+              : 'No payments recorded this shift yet.'}
+          </p>
+        )}
       </div>
     </main>
   );
