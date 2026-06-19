@@ -1,0 +1,112 @@
+import { useEffect, useState } from 'react';
+import { WHITE_LABEL_CONFIG } from './config/whiteLabel';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AppDataProvider } from './context/AppDataContext';
+import { OrderProvider } from './context/OrderContext';
+import AuraSidebar from './components/aura/AuraSidebar';
+import AuraLayout from './components/aura/AuraLayout';
+import LoginPage from './pages/LoginPage';
+import Dashboard from './pages/Dashboard';
+import ServiceCatalog from './pages/ServiceCatalog';
+import CustomersPage from './pages/CustomersPage';
+import OrdersPage from './pages/OrdersPage';
+import PaymentsPage from './pages/PaymentsPage';
+import ReportsPage from './pages/ReportsPage';
+import SettingsPage from './pages/SettingsPage';
+import OrderPreloadListener from './components/OrderPreloadListener';
+import ShiftOpenGate from './components/ShiftOpenGate';
+import { ShiftProvider } from './context/ShiftContext';
+
+const PAGE_TITLES = {
+  dashboard: 'Dashboard',
+  pos: 'Services',
+  orders: 'Orders',
+  customers: 'Customers',
+  payments: 'Payments',
+  reports: 'Reports',
+  settings: 'Settings'
+};
+
+const PAGES_WITH_ORDER_PANEL = ['dashboard', 'pos'];
+
+function AppShell() {
+  const { user } = useAuth();
+  const [page, setPage] = useState('dashboard');
+  const [navOpen, setNavOpen] = useState(false);
+  const [orderPanelOpen, setOrderPanelOpen] = useState(false);
+
+  useEffect(() => {
+    document.title = `${PAGE_TITLES[page] ?? 'POS'} — ${WHITE_LABEL_CONFIG.brandName}`;
+  }, [page]);
+
+  useEffect(() => {
+    function goToPos() {
+      setPage('pos');
+      setOrderPanelOpen(true);
+    }
+    window.addEventListener('navigate-pos', goToPos);
+    return () => window.removeEventListener('navigate-pos', goToPos);
+  }, []);
+
+  useEffect(() => {
+    setOrderPanelOpen(false);
+    setNavOpen(false);
+  }, [page]);
+
+  function handleNavigate(nextPage) {
+    setPage(nextPage);
+    setNavOpen(false);
+  }
+
+  if (!user) {
+    return <LoginPage />;
+  }
+
+  const showOrderPanel = PAGES_WITH_ORDER_PANEL.includes(page);
+
+  return (
+    <ShiftOpenGate>
+      <div className="aura-app">
+        <OrderPreloadListener onNavigateToPos={() => {
+          setPage('pos');
+          setOrderPanelOpen(true);
+        }} />
+        <AuraSidebar
+          activePage={page}
+          onNavigate={handleNavigate}
+          mobileOpen={navOpen}
+          onClose={() => setNavOpen(false)}
+        />
+        <AuraLayout
+          showOrderPanel={showOrderPanel}
+          pageTitle={PAGE_TITLES[page] ?? 'POS'}
+          orderPanelOpen={orderPanelOpen}
+          onToggleOrderPanel={() => setOrderPanelOpen((open) => !open)}
+          onOpenNav={() => setNavOpen(true)}
+        >
+          {page === 'dashboard' && <Dashboard />}
+          {page === 'pos' && <ServiceCatalog />}
+          {page === 'customers' && <CustomersPage />}
+          {page === 'orders' && <OrdersPage />}
+          {page === 'payments' && <PaymentsPage />}
+          {page === 'reports' && <ReportsPage />}
+          {page === 'settings' && <SettingsPage />}
+        </AuraLayout>
+      </div>
+    </ShiftOpenGate>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <ShiftProvider>
+        <AppDataProvider>
+          <OrderProvider>
+            <AppShell />
+          </OrderProvider>
+        </AppDataProvider>
+      </ShiftProvider>
+    </AuthProvider>
+  );
+}
