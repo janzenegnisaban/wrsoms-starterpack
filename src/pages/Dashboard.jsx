@@ -6,6 +6,7 @@ import { buildDashboardData } from '../utils/dashboardMetrics';
 import { formatTodayDate } from '../utils/format';
 import Topbar from '../components/Topbar';
 import KpiGrid from '../components/KpiGrid';
+import DailySalesSummary from '../components/DailySalesSummary';
 import PendingOrdersPanel from '../components/PendingOrdersPanel';
 import LowStockPanel from '../components/LowStockPanel';
 import ActiveCustomersPanel from '../components/ActiveCustomersPanel';
@@ -22,7 +23,7 @@ function formatShiftOpened(iso) {
 }
 
 export default function Dashboard() {
-  const { orders } = useAppData();
+  const { orders, reportData } = useAppData();
   const { currentShift, shiftHistory } = useShift();
   const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
@@ -56,6 +57,8 @@ export default function Dashboard() {
 
       <div className="dashboard-sections">
         <KpiGrid kpis={data.kpis} />
+
+        <DailySalesSummary daily={reportData.daily} />
 
         <section className="dash-panels-section" aria-label="Operations overview">
           <header className="dash-panels-section-header">

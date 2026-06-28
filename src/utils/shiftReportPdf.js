@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatReportDate } from './exportReport';
+import { getExpectedCash } from './shiftOrders';
 
 function formatMoney(amount, symbol = '₱') {
   const n = Number(amount) || 0;
@@ -18,10 +19,10 @@ function getShiftOrders(shift, orders = []) {
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 }
 
-function getShiftPayments(shiftOrders, payments = []) {
+function getShiftPayments(shift, shiftOrders, payments = []) {
   const orderIds = new Set(shiftOrders.map((o) => o.id));
   return payments
-    .filter((p) => orderIds.has(p.orderId))
+    .filter((p) => p.shiftId === shift.id || orderIds.has(p.orderId))
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 }
 
@@ -38,8 +39,10 @@ export function downloadShiftPdf(shift, orders = [], payments = [], brand = {}) 
   const symbol = brand.currencySymbol ?? '₱';
 
   const shiftOrders = getShiftOrders(shift, orders);
-  const shiftPayments = getShiftPayments(shiftOrders, payments);
-  const expectedCash = (shift.startingCash ?? 0) + (shift.totalSales ?? 0);
+  const shiftPayments = getShiftPayments(shift, shiftOrders, payments);
+  const expectedCash = getExpectedCash(shift);
+  const cashSales = shift.cashSales ?? shift.totalSales ?? 0;
+  const gcashSales = shift.gcashSales ?? 0;
   const closingCash = shift.closingCash ?? 0;
   const overShort = shift.closedAt ? closingCash - expectedCash : null;
 
@@ -81,6 +84,8 @@ export function downloadShiftPdf(shift, orders = [], payments = [], brand = {}) 
       ['Closed By', shift.closedBy ?? '—'],
       ['Starting Cash', formatMoney(shift.startingCash, symbol)],
       ['Total Sales', formatMoney(shift.totalSales, symbol)],
+      ['Cash Sales', formatMoney(cashSales, symbol)],
+      ['GCash Sales', formatMoney(gcashSales, symbol)],
       ['Orders', String(shift.orderCount ?? shiftOrders.length)],
       ['Drawer Opens', String(shift.drawerOpens ?? 0)],
       ['Expected in Drawer', formatMoney(expectedCash, symbol)],
@@ -120,6 +125,7 @@ export function downloadShiftPdf(shift, orders = [], payments = [], brand = {}) 
           'Customer',
           'Items Ordered',
           'Total',
+          'Payment',
           'Received',
           'Change',
           'Type'
@@ -128,6 +134,7 @@ export function downloadShiftPdf(shift, orders = [], payments = [], brand = {}) 
       body: shiftOrders.map((o, idx) => {
         const tendered = o.amountTendered;
         const change = o.changeDue;
+        const methodLabel = o.paymentMethod === 'gcash' ? 'GCash' : 'Cash';
         return [
           idx + 1,
           new Date(o.createdAt).toLocaleTimeString('en-PH', {
@@ -140,6 +147,7 @@ export function downloadShiftPdf(shift, orders = [], payments = [], brand = {}) 
             : o.customerName,
           formatItems(o.items),
           formatMoney(o.total, symbol),
+          methodLabel,
           tendered != null && tendered > 0 ? formatMoney(tendered, symbol) : '—',
           change != null && change > 0 ? formatMoney(change, symbol) : '—',
           orderTypeLabel(o.type)
@@ -172,13 +180,14 @@ export function downloadShiftPdf(shift, orders = [], payments = [], brand = {}) 
 
     autoTable(doc, {
       startY: y,
-      head: [['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Recorded By', 'Time']],
+      head: [['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Receipt ref', 'Recorded By', 'Time']],
       body: shiftPayments.map((p) => [
         p.id,
         p.orderId ?? '—',
         p.customerName,
         formatMoney(p.amount, symbol),
         p.method ?? 'cash',
+        p.gcashReference ?? '—',
         p.recordedBy ?? '—',
         new Date(p.createdAt).toLocaleTimeString('en-PH', {
           hour: 'numeric',

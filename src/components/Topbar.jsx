@@ -1,7 +1,8 @@
 import { getInitials } from '../utils/format';
+import { roleLabel } from '../config/roles';
 
 export default function Topbar({ dateDisplay, shiftDisplay, userName, userRole, refreshing, onRefresh }) {
-  const roleLabel = userRole === 'owner' ? 'Owner' : 'Staff';
+  const roleDisplay = roleLabel(userRole);
 
   return (
     <header className="topbar aura-dash-head">
@@ -26,8 +27,8 @@ export default function Topbar({ dateDisplay, shiftDisplay, userName, userRole, 
           Refresh
         </button>
         <div className="user-badge">
-          <div className="user-avatar">{getInitials(userName ?? roleLabel)}</div>
-          <span>{userName ?? roleLabel}</span>
+          <div className="user-avatar">{getInitials(userName ?? roleDisplay)}</div>
+          <span>{userName ?? roleDisplay}</span>
         </div>
       </div>
     </header>

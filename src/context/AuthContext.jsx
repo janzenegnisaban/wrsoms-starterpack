@@ -1,66 +1,223 @@
-import { createContext, useContext, useState, useCallback } from 'react';
-import { getInitialUsers } from '../data/mockUsers';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import {
+  ensureUsersReady,
+  getInitialUsersSync,
+  migrateSession,
+  migrateUserRecord
+} from '../data/mockUsers';
+import { hashPassword, verifyPassword } from '../utils/passwordHash';
+import { isAdminRole, normalizeRole, ROLES } from '../config/roles';
 
 const AuthContext = createContext(null);
+
+const ACTIVITY_KEY = 'wrsoms_activity';
+const ACTIVITY_CAP = 500;
+const LOGIN_ATTEMPTS_KEY = 'wrsoms_login_attempts';
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+function loadActivityLog() {
+  try {
+    const saved = localStorage.getItem(ACTIVITY_KEY);
+    if (saved) return JSON.parse(saved);
+  } catch {
+    /* fall through */
+  }
+  try {
+    const legacy = sessionStorage.getItem('wrsoms_activity');
+    if (legacy) {
+      const parsed = JSON.parse(legacy);
+      localStorage.setItem(ACTIVITY_KEY, JSON.stringify(parsed));
+      sessionStorage.removeItem('wrsoms_activity');
+      return parsed;
+    }
+  } catch {
+    /* fall through */
+  }
+  return [
+    { id: 'ACT-1', userName: 'System', userRole: '', action: 'System started', timestamp: new Date().toISOString() }
+  ];
+}
+
+function persistActivity(log) {
+  localStorage.setItem(ACTIVITY_KEY, JSON.stringify(log));
+}
 
 function persistUsers(users) {
   localStorage.setItem('wrsoms_users', JSON.stringify(users));
 }
 
+function loadLoginAttempts() {
+  try {
+    const raw = sessionStorage.getItem(LOGIN_ATTEMPTS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLoginAttempts(attempts) {
+  sessionStorage.setItem(LOGIN_ATTEMPTS_KEY, JSON.stringify(attempts));
+}
+
+function getLockoutRemaining(username, attempts) {
+  const key = username.toLowerCase();
+  const record = attempts[key];
+  if (!record || record.count < MAX_LOGIN_ATTEMPTS) return 0;
+  const elapsed = Date.now() - record.lastAt;
+  if (elapsed >= LOCKOUT_MS) return 0;
+  return LOCKOUT_MS - elapsed;
+}
+
+function recordFailedAttempt(username, attempts) {
+  const key = username.toLowerCase();
+  const now = Date.now();
+  const prev = attempts[key];
+  const count =
+    prev && now - prev.lastAt < LOCKOUT_MS ? (prev.count ?? 0) + 1 : 1;
+  const next = { ...attempts, [key]: { count, lastAt: now } };
+  saveLoginAttempts(next);
+  return next;
+}
+
+function clearLoginAttempts(username, attempts) {
+  const key = username.toLowerCase();
+  if (!attempts[key]) return attempts;
+  const next = { ...attempts };
+  delete next[key];
+  saveLoginAttempts(next);
+  return next;
+}
+
+function appendActivity(prev, entry) {
+  return [entry, ...prev].slice(0, ACTIVITY_CAP);
+}
+
 export function AuthProvider({ children }) {
-  const [users, setUsers] = useState(getInitialUsers);
+  const [users, setUsers] = useState(getInitialUsersSync);
+  const [usersReady, setUsersReady] = useState(false);
   const [user, setUser] = useState(() => {
     const saved = sessionStorage.getItem('wrsoms_user');
-    return saved ? JSON.parse(saved) : null;
+    if (!saved) return null;
+    try {
+      return migrateSession(JSON.parse(saved));
+    } catch {
+      return null;
+    }
   });
-  const [activityLog, setActivityLog] = useState(() => {
-    const saved = sessionStorage.getItem('wrsoms_activity');
-    return saved ? JSON.parse(saved) : [
-      { id: 'ACT-1', userName: 'System', action: 'System started', timestamp: new Date().toISOString() }
-    ];
-  });
+  const [activityLog, setActivityLog] = useState(loadActivityLog);
+  const [loginAttempts, setLoginAttempts] = useState(loadLoginAttempts);
+
+  useEffect(() => {
+    let active = true;
+    ensureUsersReady().then((ready) => {
+      if (!active) return;
+      setUsers(ready);
+      setUsersReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const logActivity = useCallback((action, actor) => {
     const name = actor?.name ?? user?.name ?? 'Unknown';
+    const role = normalizeRole(actor?.role ?? user?.role ?? '');
+    const username = actor?.username ?? user?.username ?? '';
     setActivityLog((prev) => {
       const entry = {
         id: `ACT-${Date.now()}`,
         userName: name,
-        userRole: actor?.role ?? user?.role ?? '',
+        userRole: role,
+        username,
         action,
         timestamp: new Date().toISOString()
       };
-      const next = [entry, ...prev].slice(0, 100);
-      sessionStorage.setItem('wrsoms_activity', JSON.stringify(next));
+      const next = appendActivity(prev, entry);
+      persistActivity(next);
       return next;
     });
   }, [user]);
 
-  const login = useCallback((username, password) => {
-    const found = users.find(
-      (u) => u.username === username && u.password === password
-    );
-    if (!found) return false;
-
-    const session = { id: found.id, username: found.username, role: found.role, name: found.name };
-    setUser(session);
-    sessionStorage.setItem('wrsoms_user', JSON.stringify(session));
-
+  const logActivityDirect = useCallback((entry) => {
     setActivityLog((prev) => {
-      const entry = {
-        id: `ACT-${Date.now()}`,
-        userName: found.name,
-        userRole: found.role,
-        action: `Logged in as ${found.role}`,
-        timestamp: new Date().toISOString()
-      };
-      const next = [entry, ...prev].slice(0, 100);
-      sessionStorage.setItem('wrsoms_activity', JSON.stringify(next));
+      const next = appendActivity(prev, entry);
+      persistActivity(next);
       return next;
     });
+  }, []);
 
-    return true;
-  }, [users]);
+  const login = useCallback(
+    async (username, password) => {
+      const trimmedUsername = username.trim();
+      if (!trimmedUsername || !password) {
+        return { ok: false, error: 'Invalid username or password' };
+      }
+
+      const remaining = getLockoutRemaining(trimmedUsername, loginAttempts);
+      if (remaining > 0) {
+        const minutes = Math.ceil(remaining / 60_000);
+        return {
+          ok: false,
+          error: `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`
+        };
+      }
+
+      const readyUsers = usersReady ? users : await ensureUsersReady();
+      if (!usersReady) setUsers(readyUsers);
+
+      const found = readyUsers.find(
+        (u) => u.username.toLowerCase() === trimmedUsername.toLowerCase()
+      );
+
+      let valid = false;
+      if (found) {
+        if (found.passwordHash && found.passwordSalt) {
+          valid = await verifyPassword(password, found.passwordHash, found.passwordSalt);
+        } else if (found.password) {
+          valid = found.password === password;
+        }
+      }
+
+      if (!valid) {
+        const nextAttempts = recordFailedAttempt(trimmedUsername, loginAttempts);
+        setLoginAttempts(nextAttempts);
+        logActivityDirect({
+          id: `ACT-${Date.now()}`,
+          userName: trimmedUsername,
+          userRole: '',
+          username: trimmedUsername,
+          action: `Failed login attempt for @${trimmedUsername}`,
+          timestamp: new Date().toISOString()
+        });
+        return { ok: false, error: 'Invalid username or password' };
+      }
+
+      const nextAttempts = clearLoginAttempts(trimmedUsername, loginAttempts);
+      setLoginAttempts(nextAttempts);
+
+      const session = {
+        id: found.id,
+        username: found.username,
+        role: normalizeRole(found.role),
+        name: found.name
+      };
+      setUser(session);
+      sessionStorage.setItem('wrsoms_user', JSON.stringify(session));
+
+      logActivityDirect({
+        id: `ACT-${Date.now()}`,
+        userName: found.name,
+        userRole: session.role,
+        username: found.username,
+        action: `Logged in as ${session.role}`,
+        timestamp: new Date().toISOString()
+      });
+
+      return { ok: true };
+    },
+    [users, usersReady, loginAttempts, logActivityDirect]
+  );
 
   const logout = useCallback(() => {
     if (user) {
@@ -71,9 +228,9 @@ export function AuthProvider({ children }) {
   }, [user, logActivity]);
 
   const updateAccountCredentials = useCallback(
-    (targetUserId, { username, password }) => {
-      if (user?.role !== 'owner') {
-        return { ok: false, error: 'Only the owner can update account credentials.' };
+    async (targetUserId, { username, password }) => {
+      if (!isAdminRole(user?.role)) {
+        return { ok: false, error: 'Only the admin can update account credentials.' };
       }
 
       const target = users.find((u) => u.id === targetUserId);
@@ -110,18 +267,24 @@ export function AuthProvider({ children }) {
         return { ok: false, error: 'No changes to save.' };
       }
 
-      setUsers((prev) => {
-        const next = prev.map((u) => {
-          if (u.id !== targetUserId) return u;
-          return {
-            ...u,
-            username: nextUsername,
-            ...(passwordChanged ? { password } : {})
-          };
-        });
-        persistUsers(next);
-        return next;
+      let passwordFields = {};
+      if (passwordChanged) {
+        passwordFields = await hashPassword(password);
+      }
+
+      const nextUsers = users.map((u) => {
+        if (u.id !== targetUserId) return u;
+        const updated = {
+          ...u,
+          username: nextUsername,
+          ...(passwordChanged ? passwordFields : {})
+        };
+        delete updated.password;
+        return updated;
       });
+
+      setUsers(nextUsers);
+      persistUsers(nextUsers);
 
       if (targetUserId === user.id) {
         const session = {
@@ -147,11 +310,22 @@ export function AuthProvider({ children }) {
     [user, users, logActivity]
   );
 
-  const publicUsers = users.map(({ password, ...rest }) => rest);
+  const publicUsers = users.map(({ password, passwordHash, passwordSalt, ...rest }) =>
+    migrateUserRecord(rest)
+  );
 
   return (
     <AuthContext.Provider
-      value={{ user, users: publicUsers, login, logout, activityLog, logActivity, updateAccountCredentials }}
+      value={{
+        user,
+        users: publicUsers,
+        usersReady,
+        login,
+        logout,
+        activityLog,
+        logActivity,
+        updateAccountCredentials
+      }}
     >
       {children}
     </AuthContext.Provider>
@@ -163,3 +337,5 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
 }
+
+export { ROLES };

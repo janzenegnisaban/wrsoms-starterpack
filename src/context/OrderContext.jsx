@@ -7,6 +7,7 @@ import {
   DEFAULT_REFILL_SERVICE,
   REFILL_LINE_ID
 } from '../data/mockServices';
+import { applyOrderDiscount, DISCOUNT_TYPES } from '../utils/orderDiscount';
 
 const OrderContext = createContext(null);
 
@@ -51,11 +52,36 @@ export function OrderProvider({ children }) {
   const [refillUnitPrice, setRefillUnitPriceState] = useState(DEFAULT_REFILL_PRICE);
   const [orderType, setOrderType] = useState('walk_in');
   const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [discountType, setDiscountTypeState] = useState(DISCOUNT_TYPES.NONE);
+  const [discountValue, setDiscountValueState] = useState(0);
   const [serviceInput, setServiceInput] = useState('');
   const [serviceQty, setServiceQty] = useState(1);
   const [lastCheckout, setLastCheckout] = useState(null);
 
-  const totals = useMemo(() => computeOrderTotals(items), [items]);
+  const totals = useMemo(() => {
+    const lineTotals = computeOrderTotals(items);
+    const discounted = applyOrderDiscount(lineTotals.subtotal, {
+      type: discountType,
+      value: discountValue
+    });
+    return { ...discounted, itemCount: lineTotals.itemCount };
+  }, [items, discountType, discountValue]);
+
+  const clearDiscount = useCallback(() => {
+    setDiscountTypeState(DISCOUNT_TYPES.NONE);
+    setDiscountValueState(0);
+  }, []);
+
+  const setDiscountType = useCallback((type) => {
+    setDiscountTypeState(type);
+    if (type === DISCOUNT_TYPES.NONE) {
+      setDiscountValueState(0);
+    }
+  }, []);
+
+  const setDiscountValue = useCallback((value) => {
+    setDiscountValueState(Math.max(0, Number(value) || 0));
+  }, []);
 
   const setCustomer = useCallback((nextCustomer) => {
     setCustomerState(nextCustomer);
@@ -167,6 +193,8 @@ export function OrderProvider({ children }) {
     setRefillUnitPriceState(DEFAULT_REFILL_PRICE);
     setOrderType('walk_in');
     setPaymentMethod('cash');
+    setDiscountTypeState(DISCOUNT_TYPES.NONE);
+    setDiscountValueState(0);
     setServiceInput('');
     setServiceQty(1);
   }, []);
@@ -182,6 +210,10 @@ export function OrderProvider({ children }) {
       paymentMethod,
       refillQty,
       refillUnitPrice,
+      subtotal: totals.subtotal,
+      discountType,
+      discountValue,
+      discountAmount: totals.discountAmount,
       total: totals.total,
       itemCount: totals.itemCount,
       time: new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })
@@ -190,7 +222,7 @@ export function OrderProvider({ children }) {
     setLastCheckout(receipt);
     clearOrder();
     return receipt;
-  }, [items, customer, orderType, paymentMethod, refillQty, refillUnitPrice, totals, clearOrder]);
+  }, [items, customer, orderType, paymentMethod, refillQty, refillUnitPrice, discountType, discountValue, totals, clearOrder]);
 
   const value = {
     items,
@@ -207,6 +239,11 @@ export function OrderProvider({ children }) {
     setOrderType,
     paymentMethod,
     setPaymentMethod,
+    discountType,
+    discountValue,
+    setDiscountType,
+    setDiscountValue,
+    clearDiscount,
     serviceInput,
     setServiceInput,
     serviceQty,

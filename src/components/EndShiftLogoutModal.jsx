@@ -1,14 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useShift } from '../context/ShiftContext';
 import { formatCurrencyDecimal } from '../utils/format';
+import { getExpectedCash } from '../utils/shiftOrders';
 
 export default function EndShiftLogoutModal({ open, error, onCancel, onConfirm }) {
   const { currentShift } = useShift();
   const [closingCash, setClosingCash] = useState('');
 
-  const expectedCash = currentShift
-    ? (currentShift.startingCash ?? 0) + (currentShift.totalSales ?? 0)
-    : 0;
+  const expectedCash = currentShift ? getExpectedCash(currentShift) : 0;
 
   useEffect(() => {
     if (open) {

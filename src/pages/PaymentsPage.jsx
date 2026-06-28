@@ -6,6 +6,13 @@ import { PAYMENT_METHODS } from '../data/mockServices';
 import { filterOrdersByShift, filterPaymentsByShift } from '../utils/shiftOrders';
 import { formatCurrencyDecimal } from '../utils/format';
 import ModuleHeader from '../components/ModuleHeader';
+import {
+  GCASH_RECEIPT_REF_HINT,
+  GCASH_RECEIPT_REF_LABEL,
+  GCASH_RECEIPT_REF_PLACEHOLDER,
+  isValidGcashReference,
+  normalizeGcashReference
+} from '../utils/gcashReference';
 
 function formatDate(iso) {
   return new Date(iso).toLocaleString('en-PH', {
@@ -14,12 +21,12 @@ function formatDate(iso) {
 }
 
 export default function PaymentsPage() {
-  const { payments, orders, recordPayment } = useAppData();
+  const { payments, orders, completeSalePayment } = useAppData();
   const { user, logActivity } = useAuth();
   const { currentShift, isShiftOpen } = useShift();
   const [methodFilter, setMethodFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ orderId: '', amount: '', method: 'cash', customerName: '' });
+  const [form, setForm] = useState({ orderId: '', amount: '', method: 'cash', customerName: '', gcashReference: '' });
 
   const shiftOrders = useMemo(
     () => filterOrdersByShift(orders, currentShift?.id),
@@ -43,18 +50,22 @@ export default function PaymentsPage() {
   function handleRecord(e) {
     e.preventDefault();
     if (!form.amount || !form.customerName) return;
+    if (form.method === 'gcash' && !isValidGcashReference(form.gcashReference)) return;
 
-    recordPayment({
+    const gcashRef = form.method === 'gcash' ? normalizeGcashReference(form.gcashReference) : undefined;
+
+    completeSalePayment({
       orderId: form.orderId || 'MANUAL',
       customerName: form.customerName,
       amount: Number(form.amount),
       method: form.method,
       recordedBy: user?.name ?? 'Staff',
-      shiftId: currentShift?.id ?? null
+      shiftId: currentShift?.id ?? null,
+      gcashReference: gcashRef
     });
     logActivity(`Recorded ${form.method} payment: ₱${form.amount} — ${form.customerName}`);
     setShowForm(false);
-    setForm({ orderId: '', amount: '', method: 'cash', customerName: '' });
+    setForm({ orderId: '', amount: '', method: 'cash', customerName: '', gcashReference: '' });
   }
 
   return (
@@ -130,6 +141,19 @@ export default function PaymentsPage() {
                 ))}
               </select>
             </label>
+            {form.method === 'gcash' && (
+              <label className="mod-field mod-field--full">
+                <span>{GCASH_RECEIPT_REF_LABEL} *</span>
+                <input
+                  className="aura-input"
+                  placeholder={GCASH_RECEIPT_REF_PLACEHOLDER}
+                  value={form.gcashReference}
+                  onChange={(e) => setForm({ ...form, gcashReference: e.target.value })}
+                  required
+                />
+                <span className="mod-field-hint">{GCASH_RECEIPT_REF_HINT}</span>
+              </label>
+            )}
           </div>
           <div className="mod-form-actions">
             <button type="button" className="mod-btn" onClick={() => setShowForm(false)}>Cancel</button>
@@ -148,6 +172,7 @@ export default function PaymentsPage() {
               <th>Customer</th>
               <th>Method</th>
               <th>Amount</th>
+              <th>Receipt ref</th>
               <th>Recorded By</th>
               <th>Date</th>
             </tr>
@@ -160,6 +185,7 @@ export default function PaymentsPage() {
                 <td>{p.customerName}</td>
                 <td><span className={`mod-tag mod-tag--${p.method}`}>{p.method.toUpperCase()}</span></td>
                 <td>{formatCurrencyDecimal(p.amount)}</td>
+                <td>{p.gcashReference || '—'}</td>
                 <td>{p.recordedBy}</td>
                 <td>{formatDate(p.createdAt)}</td>
               </tr>

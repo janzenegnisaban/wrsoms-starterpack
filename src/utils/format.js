@@ -45,3 +45,24 @@ export function getCustomerOrderLabel(customer) {
   if (!nickname || nickname === customer.name) return customer.name;
   return `${nickname} (${customer.name})`;
 }
+
+export function truncateText(text, max = 48) {
+  if (!text) return '';
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+export function formatTableDateTime(iso) {
+  if (!iso) return { date: '—', time: '' };
+  const d = new Date(iso);
+  return {
+    date: d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric' }),
+    time: d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })
+  };
+}
+
+export function formatOrderType(type) {
+  if (type === 'walk_in') return 'Walk-in';
+  if (type === 'delivery') return 'Delivery';
+  if (type === 'pickup') return 'Pickup';
+  return type?.replace('_', ' ') ?? '—';
+}

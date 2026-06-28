@@ -4,6 +4,7 @@ import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrencyDecimal } from '../utils/format';
 import { downloadDailyReport } from '../utils/exportReport';
+import { getExpectedCash } from '../utils/shiftOrders';
 import { WHITE_LABEL_CONFIG } from '../config/whiteLabel';
 
 export default function ShiftPanel() {
@@ -31,14 +32,14 @@ export default function ShiftPanel() {
   }
 
   function handleDownloadDaily() {
-    downloadDailyReport(reportData, orders, WHITE_LABEL_CONFIG.brandName);
+    downloadDailyReport(reportData, orders, payments, WHITE_LABEL_CONFIG.brandName);
     logActivity('Downloaded daily sales report');
     setMessage('Daily CSV report downloaded.');
   }
 
-  const expectedCash = isShiftOpen
-    ? (currentShift.startingCash ?? 0) + (currentShift.totalSales ?? 0)
-    : 0;
+  const expectedCash = isShiftOpen ? getExpectedCash(currentShift) : 0;
+  const cashSales = isShiftOpen ? (currentShift.cashSales ?? currentShift.totalSales ?? 0) : 0;
+  const gcashSales = isShiftOpen ? (currentShift.gcashSales ?? 0) : 0;
 
   return (
     <section className="mod-section mod-shift-panel">
@@ -64,6 +65,8 @@ export default function ShiftPanel() {
             <div><span>Opened by</span><strong>{currentShift.openedBy}</strong></div>
             <div><span>Orders</span><strong>{currentShift.orderCount ?? 0}</strong></div>
             <div><span>Sales</span><strong>{formatCurrencyDecimal(currentShift.totalSales ?? 0)}</strong></div>
+            <div><span>Cash sales</span><strong>{formatCurrencyDecimal(cashSales)}</strong></div>
+            <div><span>GCash sales</span><strong>{formatCurrencyDecimal(gcashSales)}</strong></div>
             <div><span>Starting cash</span><strong>{formatCurrencyDecimal(currentShift.startingCash ?? 0)}</strong></div>
             <div><span>Expected in drawer</span><strong>{formatCurrencyDecimal(expectedCash)}</strong></div>
             <div><span>Drawer opens</span><strong>{currentShift.drawerOpens ?? 0}</strong></div>

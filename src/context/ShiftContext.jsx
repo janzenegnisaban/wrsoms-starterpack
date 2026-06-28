@@ -3,6 +3,7 @@ import { useAuth } from './AuthContext';
 import { downloadShiftPdf } from '../utils/shiftReportPdf';
 import { WHITE_LABEL_CONFIG } from '../config/whiteLabel';
 import { openCashDrawer, printReceiptHtml } from '../utils/posHardware';
+import { getExpectedCash } from '../utils/shiftOrders';
 
 const ShiftContext = createContext(null);
 
@@ -72,6 +73,8 @@ export function ShiftProvider({ children }) {
         status: 'open',
         orderCount: 0,
         totalSales: 0,
+        cashSales: 0,
+        gcashSales: 0,
         drawerOpens: 0
       };
 
@@ -101,13 +104,15 @@ export function ShiftProvider({ children }) {
   );
 
   const recordShiftSale = useCallback(
-    (amount) => {
+    (amount, method = 'cash') => {
       if (currentShift?.status !== 'open') return;
       setCurrentShift((prev) => {
         const next = {
           ...prev,
           orderCount: (prev.orderCount ?? 0) + 1,
-          totalSales: (prev.totalSales ?? 0) + amount
+          totalSales: (prev.totalSales ?? 0) + amount,
+          cashSales: (prev.cashSales ?? 0) + (method === 'cash' ? amount : 0),
+          gcashSales: (prev.gcashSales ?? 0) + (method === 'gcash' ? amount : 0)
         };
         persistShift(next);
         return next;
@@ -123,7 +128,7 @@ export function ShiftProvider({ children }) {
       }
 
       const cash = Math.max(0, Number(closingCash) || 0);
-      const expectedCash = (currentShift.startingCash ?? 0) + (currentShift.totalSales ?? 0);
+      const expectedCash = getExpectedCash(currentShift);
       const closed = {
         ...currentShift,
         status: 'closed',

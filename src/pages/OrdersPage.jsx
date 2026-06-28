@@ -4,15 +4,25 @@ import { useAuth } from '../context/AuthContext';
 import { useShift } from '../context/ShiftContext';
 import { ORDER_STATUSES, getStatusMeta } from '../data/mockOrders';
 import { filterOrdersByShift } from '../utils/shiftOrders';
-import { formatCurrencyDecimal } from '../utils/format';
+import { formatCurrencyDecimal, formatOrderType, formatTableDateTime, truncateText } from '../utils/format';
 import ModuleHeader from '../components/ModuleHeader';
+import OrderStatusBadge from '../components/OrderStatusBadge';
 
 const QUEUE_TABS = [
   { id: 'all', label: 'All' },
   { id: 'waiting', label: 'Waiting' },
   { id: 'delivery', label: 'Delivery' },
-  { id: 'pickup', label: 'Pickup' }
+  { id: 'pickup', label: 'Pickup' },
+  { id: 'history', label: 'History' }
 ];
+
+const QUEUE_HINTS = {
+  all: 'Every order recorded this shift',
+  waiting: 'Walk-in orders waiting to be prepared or handed over',
+  delivery: 'Delivery orders not yet marked delivered',
+  pickup: 'Pickup orders waiting for customer collection',
+  history: 'Delivered and cancelled orders — read-only'
+};
 
 function formatDate(iso) {
   return new Date(iso).toLocaleString('en-PH', {
@@ -36,6 +46,9 @@ function matchesQueue(order, queue) {
   if (queue === 'pickup') {
     return order.type === 'pickup' && order.status !== 'delivered' && order.status !== 'cancelled';
   }
+  if (queue === 'history') {
+    return order.status === 'delivered' || order.status === 'cancelled';
+  }
   return true;
 }
 
@@ -55,13 +68,19 @@ function getQuickAction(order) {
   return null;
 }
 
+function getCompletedAt(order) {
+  return order.statusUpdatedAt ?? order.createdAt;
+}
+
 export default function OrdersPage() {
   const { orders, updateOrderStatus } = useAppData();
-  const { logActivity } = useAuth();
+  const { user, logActivity } = useAuth();
   const { currentShift, isShiftOpen } = useShift();
   const [queue, setQueue] = useState('all');
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+
+  const isHistoryQueue = queue === 'history';
 
   const shiftOrders = useMemo(
     () => filterOrdersByShift(orders, currentShift?.id),
@@ -69,18 +88,19 @@ export default function OrdersPage() {
   );
 
   const queueCounts = useMemo(() => {
-    const counts = { all: shiftOrders.length, waiting: 0, delivery: 0, pickup: 0 };
+    const counts = { all: shiftOrders.length, waiting: 0, delivery: 0, pickup: 0, history: 0 };
     shiftOrders.forEach((o) => {
       if (matchesQueue(o, 'waiting')) counts.waiting += 1;
       if (matchesQueue(o, 'delivery')) counts.delivery += 1;
       if (matchesQueue(o, 'pickup')) counts.pickup += 1;
+      if (matchesQueue(o, 'history')) counts.history += 1;
     });
     return counts;
   }, [shiftOrders]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return shiftOrders.filter((o) => {
+    const list = shiftOrders.filter((o) => {
       if (!matchesQueue(o, queue)) return false;
       if (filter !== 'all' && o.status !== filter) return false;
       if (!q) return true;
@@ -90,10 +110,18 @@ export default function OrdersPage() {
         (o.customerNickname ?? '').toLowerCase().includes(q)
       );
     });
-  }, [shiftOrders, queue, filter, search]);
+
+    if (isHistoryQueue) {
+      return [...list].sort(
+        (a, b) => new Date(getCompletedAt(b)) - new Date(getCompletedAt(a))
+      );
+    }
+
+    return list;
+  }, [shiftOrders, queue, filter, search, isHistoryQueue]);
 
   function handleStatusChange(orderId, status) {
-    updateOrderStatus(orderId, status);
+    updateOrderStatus(orderId, status, { updatedBy: user?.name ?? 'Staff' });
     logActivity(`Order ${orderId} → ${status}`);
   }
 
@@ -103,6 +131,16 @@ export default function OrdersPage() {
     handleStatusChange(order.id, action.nextStatus);
   }
 
+  function emptyMessage() {
+    if (!isShiftOpen) {
+      return 'No active shift. Open a shift from the login screen to start taking orders.';
+    }
+    if (isHistoryQueue) {
+      return 'No completed or cancelled orders this shift yet.';
+    }
+    return 'No orders this shift yet. Create one from Sales.';
+  }
+
   return (
     <main className="main aura-page mod-page">
       <ModuleHeader
@@ -110,7 +148,7 @@ export default function OrdersPage() {
         title="Order Management"
         description={
           isShiftOpen && currentShift
-            ? `Orders for shift ${currentShift.id} — waiting, delivery, and pickup queue`
+            ? `Orders for shift ${currentShift.id} — waiting, delivery, pickup, and history`
             : 'Open a shift to view and manage orders for this session'
         }
         action={
@@ -138,7 +176,7 @@ export default function OrdersPage() {
               <button
                 key={tab.id}
                 type="button"
-                className={`mod-chip mod-chip-badge${queue === tab.id ? ' active' : ''}`}
+                className={`mod-chip mod-chip-badge${tab.id === 'history' ? ' mod-chip--history' : ''}${queue === tab.id ? ' active' : ''}`}
                 onClick={() => setQueue(tab.id)}
               >
                 {tab.label}
@@ -147,6 +185,8 @@ export default function OrdersPage() {
             ))}
           </div>
         </div>
+        <p className="mod-queue-hint">{QUEUE_HINTS[queue]}</p>
+        {!isHistoryQueue && (
         <div className="mod-filter-group">
           <span className="mod-filter-label">Status</span>
           <div className="mod-chips">
@@ -156,29 +196,34 @@ export default function OrdersPage() {
             ))}
           </div>
         </div>
+        )}
       </div>
 
-      <div className="mod-table-wrap">
-        <table className="mod-table">
+      <div className={`mod-table-wrap${isHistoryQueue ? ' mod-table-wrap--history' : ''}`}>
+        <table className="mod-table mod-orders-table">
           <thead>
             <tr>
               <th>Order</th>
               <th>Customer</th>
-              <th>Refills</th>
+              {!isHistoryQueue && <th>Refills</th>}
               <th>Type</th>
               <th>Items</th>
               <th>Total</th>
+              <th>Payment</th>
               <th>Status</th>
-              <th>Date</th>
-              <th></th>
+              <th>{isHistoryQueue ? 'Completed' : 'Date'}</th>
+              {!isHistoryQueue && <th></th>}
             </tr>
           </thead>
           <tbody>
             {filtered.map((o) => {
               const meta = getStatusMeta(o.status);
               const quickAction = getQuickAction(o);
+              const showStatusTime = o.statusUpdatedAt && o.statusUpdatedAt !== o.createdAt;
+              const itemsSummary = o.items.map((i) => i.name).join(', ');
+              const when = formatTableDateTime(isHistoryQueue ? getCompletedAt(o) : o.createdAt);
               return (
-                <tr key={o.id}>
+                <tr key={o.id} className={isHistoryQueue ? `mod-row--${o.status}` : ''}>
                   <td><strong>{o.id}</strong></td>
                   <td>
                     <strong>{o.customerNickname || o.customerName}</strong>
@@ -186,58 +231,68 @@ export default function OrdersPage() {
                       <span className="mod-table-sub">{o.customerName}</span>
                     )}
                     {o.type === 'delivery' && o.address && (
-                      <span className="mod-table-sub mod-table-address">{truncateAddress(o.address)}</span>
+                      <span className="mod-table-sub mod-table-address" title={o.address}>
+                        {truncateAddress(o.address)}
+                      </span>
                     )}
                   </td>
-                  <td>{o.gallonCountRefilled ? o.gallonCountRefilled : '—'}</td>
-                  <td><span className="mod-tag">{o.type.replace('_', ' ')}</span></td>
-                  <td>{o.items.map((i) => i.name).join(', ')}</td>
-                  <td>{formatCurrencyDecimal(o.total)}</td>
+                  {!isHistoryQueue && (
+                    <td className="mod-num-cell">{o.gallonCountRefilled ? o.gallonCountRefilled : '—'}</td>
+                  )}
+                  <td><span className="mod-tag">{formatOrderType(o.type)}</span></td>
+                  <td className="mod-items-cell" title={itemsSummary}>{truncateText(itemsSummary, 40)}</td>
+                  <td className="mod-num-cell"><strong>{formatCurrencyDecimal(o.total)}</strong></td>
                   <td>
-                    <select
-                      className={`mod-select mod-status mod-status--${meta.color}`}
-                      value={o.status}
-                      onChange={(e) => handleStatusChange(o.id, e.target.value)}
-                    >
-                      {ORDER_STATUSES.map((s) => (
-                        <option key={s.id} value={s.id}>{s.label}</option>
-                      ))}
-                    </select>
+                    <span className={`mod-tag mod-tag--${o.paymentMethod ?? 'cash'}`}>
+                      {(o.paymentMethod ?? 'cash').toUpperCase()}
+                    </span>
                   </td>
-                  <td>{formatDate(o.createdAt)}</td>
                   <td>
-                    {quickAction && (
-                      <button
-                        type="button"
-                        className="mod-btn mod-btn-sm mod-btn-quick"
-                        onClick={() => handleQuickAction(o)}
-                      >
-                        {quickAction.label}
-                      </button>
+                    {isHistoryQueue ? (
+                      <OrderStatusBadge status={o.status} />
+                    ) : (
+                      <>
+                        <select
+                          className={`mod-select mod-status mod-status--${meta.color}`}
+                          value={o.status}
+                          onChange={(e) => handleStatusChange(o.id, e.target.value)}
+                        >
+                          {ORDER_STATUSES.map((s) => (
+                            <option key={s.id} value={s.id}>{s.label}</option>
+                          ))}
+                        </select>
+                        {showStatusTime && (
+                          <span className="mod-status-time">Updated {formatDate(o.statusUpdatedAt)}</span>
+                        )}
+                      </>
                     )}
                   </td>
+                  <td className="mod-datetime-cell">
+                    <span className="mod-datetime-date">{when.date}</span>
+                    {when.time && <span className="mod-datetime-time">{when.time}</span>}
+                  </td>
+                  {!isHistoryQueue && (
+                    <td>
+                      {quickAction && (
+                        <button
+                          type="button"
+                          className="mod-btn mod-btn-sm mod-btn-quick"
+                          onClick={() => handleQuickAction(o)}
+                        >
+                          {quickAction.label}
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
         {filtered.length === 0 && (
-          <p className="mod-empty">
-            {!isShiftOpen
-              ? 'No active shift. Open a shift from the login screen to start taking orders.'
-              : 'No orders this shift yet. Create one from Sales.'}
-          </p>
+          <p className="mod-empty">{emptyMessage()}</p>
         )}
       </div>
-
-      <section className="mod-section">
-        <h2 className="mod-section-title">Shift Order History</h2>
-        <p className="mod-section-desc">
-          {isShiftOpen && currentShift
-            ? `${shiftOrders.length} order${shiftOrders.length === 1 ? '' : 's'} recorded for ${currentShift.id}`
-            : 'Shift history appears when a shift is open'}
-        </p>
-      </section>
     </main>
   );
 }

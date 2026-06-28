@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAppData } from '../context/AppDataContext';
 import { useAuth } from '../context/AuthContext';
 import ModuleHeader from '../components/ModuleHeader';
+import { truncateText } from '../utils/format';
 
 const EMPTY_FORM = { name: '', nickname: '', gallonCount: '1', phone: '', email: '', address: '', notes: '' };
 
@@ -37,7 +38,9 @@ export default function CustomersPage() {
 
   function startNewRefill(customer) {
     window.dispatchEvent(
-      new CustomEvent('start-order-with-customer', { detail: { customer } })
+      new CustomEvent('start-order-with-customer', {
+        detail: { customer, orderType: 'pickup' }
+      })
     );
     logActivity(`Started refill for ${customer.nickname || customer.name}`);
   }
@@ -138,8 +141,8 @@ export default function CustomersPage() {
         </form>
       )}
 
-      <div className="mod-table-wrap">
-        <table className="mod-table">
+      <div className="mod-table-wrap mod-customers-table-wrap">
+        <table className="mod-table mod-customers-table">
           <thead>
             <tr>
               <th>Gallon Nickname</th>
@@ -160,17 +163,19 @@ export default function CustomersPage() {
                 <td>
                   <strong>{c.name}</strong>
                   <span className="mod-table-sub">{c.id}</span>
-                  {c.address && (
-                    <span className="mod-table-sub mod-table-address">{c.address}</span>
-                  )}
                 </td>
-                <td className="mod-gallons-cell"><strong>{c.gallonCount ?? 1}</strong></td>
-                <td>
-                  <div>{c.phone || '—'}</div>
-                  <span className="mod-table-sub">{c.email || '—'}</span>
+                <td className="mod-num-cell"><strong>{c.gallonCount ?? 1}</strong></td>
+                <td className="mod-contact-cell">
+                  {c.phone ? <div className="mod-contact-line">{c.phone}</div> : null}
+                  {c.email ? <div className="mod-table-sub mod-contact-line">{c.email}</div> : null}
+                  {!c.phone && !c.email && <span className="mod-table-muted">—</span>}
                 </td>
-                <td>{c.address || '—'}</td>
-                <td>{c.notes || '—'}</td>
+                <td className="mod-address-cell" title={c.address || undefined}>
+                  {c.address ? truncateText(c.address, 52) : <span className="mod-table-muted">—</span>}
+                </td>
+                <td className="mod-notes-cell" title={c.notes || undefined}>
+                  {c.notes ? truncateText(c.notes, 36) : <span className="mod-table-muted">—</span>}
+                </td>
                 <td className="mod-actions-cell">
                   <button type="button" className="mod-btn mod-btn-sm mod-btn-primary" onClick={() => startNewRefill(c)}>
                     New Refill

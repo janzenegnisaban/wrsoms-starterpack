@@ -627,6 +627,17 @@
   color: #2e7d32;
 }
 
+.aura-delivery-warning {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #b71c1c;
+  background: #ffebee;
+  border: 1px solid #ef9a9a;
+  border-radius: 8px;
+}
+
 .aura-checkout-confirm {
   margin: 0 16px 12px;
   padding: 14px;
@@ -873,6 +884,104 @@
   border-color: var(--aura-primary);
   background: var(--aura-primary-light);
   color: var(--aura-primary-dark);
+}
+
+.aura-pay-method-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aura-pay-btns--foot {
+  gap: 8px;
+}
+
+.aura-pay-btn--foot {
+  min-height: 36px;
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #b0bec5;
+}
+
+.aura-pay-btn--foot.active {
+  border-color: var(--aura-gold);
+  background: rgba(255, 193, 7, 0.15);
+  color: var(--aura-gold);
+}
+
+.aura-discount-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 0 4px;
+}
+
+.aura-discount-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 100px;
+}
+
+.aura-discount-input-wrap span {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #90a4ae;
+}
+
+.aura-discount-input-wrap .aura-money-input {
+  width: 72px;
+}
+
+.aura-totals-breakdown {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+.aura-totals-line {
+  display: flex;
+  justify-content: space-between;
+  color: #b0bec5;
+}
+
+.aura-totals-line--discount {
+  color: #81c784;
+}
+
+.aura-totals-line--total {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: #eceff1;
+}
+
+.aura-totals-line--total strong {
+  font-size: 1.05rem;
+  color: var(--aura-gold);
+}
+
+.aura-money-strip--gcash {
+  grid-template-columns: 1fr 1.4fr;
+}
+
+.aura-money-col--gcash-ref {
+  grid-column: 1 / -1;
+}
+
+.aura-gcash-ref-hint {
+  font-size: 0.62rem;
+  line-height: 1.35;
+  color: #78909c;
+  margin-top: 2px;
 }
 
 .aura-order-foot--cash {

@@ -18,6 +18,8 @@ import ShiftOpenGate from './components/ShiftOpenGate';
 import { ShiftProvider } from './context/ShiftContext';
 import { LogoutFlowProvider } from './context/LogoutFlowContext';
 import { isPageAllowed, getDefaultPageForRole } from './config/navigation';
+import RequireRole from './components/RequireRole';
+import { ROLES } from './config/roles';
 
 const PAGE_TITLES = {
   dashboard: 'Dashboard',
@@ -46,8 +48,15 @@ function AppShell() {
       setPage('pos');
       setOrderPanelOpen(true);
     }
+    function goToOrders() {
+      setPage('orders');
+    }
     window.addEventListener('navigate-pos', goToPos);
-    return () => window.removeEventListener('navigate-pos', goToPos);
+    window.addEventListener('navigate-orders', goToOrders);
+    return () => {
+      window.removeEventListener('navigate-pos', goToPos);
+      window.removeEventListener('navigate-orders', goToOrders);
+    };
   }, []);
 
   useEffect(() => {
@@ -98,9 +107,21 @@ function AppShell() {
             {page === 'pos' && <ServiceCatalog />}
             {page === 'customers' && <CustomersPage />}
             {page === 'orders' && <OrdersPage />}
-            {page === 'payments' && <PaymentsPage />}
-            {page === 'reports' && <ReportsPage />}
-            {page === 'settings' && <SettingsPage />}
+            {page === 'payments' && (
+              <RequireRole roles={[ROLES.ADMIN]}>
+                <PaymentsPage />
+              </RequireRole>
+            )}
+            {page === 'reports' && (
+              <RequireRole roles={[ROLES.ADMIN]}>
+                <ReportsPage />
+              </RequireRole>
+            )}
+            {page === 'settings' && (
+              <RequireRole roles={[ROLES.ADMIN]}>
+                <SettingsPage />
+              </RequireRole>
+            )}
           </AuraLayout>
         </div>
       </ShiftOpenGate>

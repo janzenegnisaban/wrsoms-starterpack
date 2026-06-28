@@ -321,10 +321,128 @@ body {
 }
 
 .dash-kpi-section-desc,
-.dash-panels-section-desc {
+.dash-panels-section-desc,
+.dash-daily-desc {
   font-size: 0.8rem;
   color: var(--text-muted);
   margin-top: 2px;
+}
+
+/* Today's sales (calendar day) */
+.dash-daily-section {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.dash-daily-header {
+  margin-bottom: 16px;
+}
+
+.dash-daily-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.dash-daily-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dash-daily-kpi {
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+}
+
+.dash-daily-kpi--revenue .dash-daily-kpi-value {
+  color: var(--brand-primary);
+}
+
+.dash-daily-kpi-label {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.dash-daily-kpi-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.dash-daily-kpi-value--discount {
+  color: var(--success);
+}
+
+.dash-daily-table-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.dash-daily-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.dash-daily-table th,
+.dash-daily-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.dash-daily-table th {
+  font-weight: 600;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dash-daily-discount-badge {
+  display: inline-block;
+  margin-right: 4px;
+  font-size: 0.65rem;
+  color: var(--success);
+  font-weight: 700;
+}
+
+.dash-daily-kpi--discount {
+  border-color: #c8e6c9;
+  background: #f1f8e9;
+}
+
+.dash-daily-discount-line {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--success);
+  margin-bottom: 2px;
+}
+
+.dash-daily-table .mod-num-cell {
+  text-align: right;
+}
+
+.dash-daily-empty {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0;
 }
 
 .kpi-grid {
@@ -610,6 +728,15 @@ body {
 .pending-item:hover {
   border-color: var(--brand-primary);
   box-shadow: var(--shadow-sm);
+}
+
+.pending-item--clickable {
+  cursor: pointer;
+}
+
+.pending-item--clickable:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
 }
 
 .pending-item--urgent {

@@ -2,6 +2,8 @@ import { createContext, useContext, useState, useCallback, useMemo, useEffect } 
 import { INITIAL_CUSTOMERS, createCustomerId } from '../data/mockCustomers';
 import { createOrderId } from '../data/mockOrders';
 import { createPaymentId } from '../data/mockPayments';
+import { normalizeGcashReference } from '../utils/gcashReference';
+import { buildBusinessReportMetrics } from '../utils/businessReports';
 
 const AppDataContext = createContext(null);
 
@@ -88,19 +90,37 @@ export function AppDataProvider({ children }) {
   );
 
   const createOrder = useCallback((orderData) => {
+    const createdAt = new Date().toISOString();
+    const { recordedBy, ...data } = orderData;
+    const by = recordedBy ?? 'System';
     const order = {
       id: createOrderId(),
       status: 'pending',
-      createdAt: new Date().toISOString(),
-      ...orderData
+      createdAt,
+      statusUpdatedAt: createdAt,
+      statusHistory: [{ status: 'pending', at: createdAt, by }],
+      ...data
     };
     setOrders((prev) => [order, ...prev]);
     return order;
   }, []);
 
-  const updateOrderStatus = useCallback((orderId, status) => {
+  const updateOrderStatus = useCallback((orderId, status, options = {}) => {
+    const at = new Date().toISOString();
+    const by = options.updatedBy ?? 'Staff';
     setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+      prev.map((o) => {
+        if (o.id !== orderId) return o;
+        const priorHistory = o.statusHistory ?? [
+          { status: o.status, at: o.createdAt, by: 'System' }
+        ];
+        return {
+          ...o,
+          status,
+          statusUpdatedAt: at,
+          statusHistory: [...priorHistory, { status, at, by }]
+        };
+      })
     );
   }, []);
 
@@ -114,33 +134,45 @@ export function AppDataProvider({ children }) {
     return payment;
   }, []);
 
-  const reportData = useMemo(() => {
-    const now = new Date();
-    const today = now.toISOString().slice(0, 10);
-    const weekAgo = new Date(now - 7 * 86400000).toISOString();
-    const monthAgo = new Date(now - 30 * 86400000).toISOString();
-
-    const delivered = orders.filter((o) => o.status === 'delivered' || o.status === 'processing');
-    const sumOrders = (list) => list.reduce((s, o) => s + o.total, 0);
-
-    const dailyOrders = delivered.filter((o) => o.createdAt.startsWith(today));
-    const weeklyOrders = delivered.filter((o) => o.createdAt >= weekAgo);
-    const monthlyOrders = delivered.filter((o) => o.createdAt >= monthAgo);
-
-    return {
-      daily: { count: dailyOrders.length, total: sumOrders(dailyOrders) },
-      weekly: { count: weeklyOrders.length, total: sumOrders(weeklyOrders) },
-      monthly: { count: monthlyOrders.length, total: sumOrders(monthlyOrders) },
-      orderSummary: {
-        pending: orders.filter((o) => o.status === 'pending').length,
-        processing: orders.filter((o) => o.status === 'processing').length,
-        delivered: orders.filter((o) => o.status === 'delivered').length,
-        cancelled: orders.filter((o) => o.status === 'cancelled').length,
-        walkIn: orders.filter((o) => o.type === 'walk_in').length,
-        delivery: orders.filter((o) => o.type === 'delivery').length
-      }
+  const completeSalePayment = useCallback((paymentData) => {
+    const orderId = paymentData.orderId || 'MANUAL';
+    const gcashReference = paymentData.gcashReference
+      ? normalizeGcashReference(paymentData.gcashReference)
+      : undefined;
+    const payment = {
+      id: createPaymentId(),
+      createdAt: new Date().toISOString(),
+      orderId,
+      customerName: paymentData.customerName,
+      amount: paymentData.amount,
+      method: paymentData.method,
+      recordedBy: paymentData.recordedBy,
+      shiftId: paymentData.shiftId ?? null,
+      ...(gcashReference ? { gcashReference } : {})
     };
-  }, [orders]);
+    setPayments((prev) => [payment, ...prev]);
+
+    if (orderId !== 'MANUAL') {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                paymentMethod: paymentData.method,
+                ...(gcashReference ? { gcashReference } : {})
+              }
+            : o
+        )
+      );
+    }
+
+    return payment;
+  }, []);
+
+  const reportData = useMemo(
+    () => buildBusinessReportMetrics(orders, payments),
+    [orders, payments]
+  );
 
   const value = {
     customers,
@@ -152,7 +184,8 @@ export function AppDataProvider({ children }) {
     searchCustomers,
     createOrder,
     updateOrderStatus,
-    recordPayment
+    recordPayment,
+    completeSalePayment
   };
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;

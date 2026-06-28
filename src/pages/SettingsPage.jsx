@@ -2,7 +2,19 @@ import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useShift } from '../context/ShiftContext';
 import { useLogoutFlow } from '../context/LogoutFlowContext';
+import { isAdminRole, roleLabel } from '../config/roles';
 import ModuleHeader from '../components/ModuleHeader';
+
+const ACTIVITY_DISPLAY_LIMIT = 50;
+
+const ACTIVITY_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'login', label: 'Login' },
+  { id: 'orders', label: 'Orders' },
+  { id: 'payments', label: 'Payments' },
+  { id: 'shifts', label: 'Shifts' },
+  { id: 'security', label: 'Security' }
+];
 
 function formatDate(iso) {
   return new Date(iso).toLocaleString('en-PH', {
@@ -10,16 +22,39 @@ function formatDate(iso) {
   });
 }
 
+function matchesActivityFilter(entry, filter) {
+  const action = (entry.action ?? '').toLowerCase();
+  if (filter === 'all') return true;
+  if (filter === 'login') {
+    return action.includes('logged in') || action.includes('logged out') || action.includes('failed login');
+  }
+  if (filter === 'orders') {
+    return action.includes('order') || action.includes('customer');
+  }
+  if (filter === 'payments') {
+    return action.includes('payment');
+  }
+  if (filter === 'shifts') {
+    return action.includes('shift') || action.includes('drawer') || action.includes('report');
+  }
+  if (filter === 'security') {
+    return action.includes('credential') || action.includes('failed login');
+  }
+  return true;
+}
+
 export default function SettingsPage() {
   const { user, users, activityLog, updateAccountCredentials } = useAuth();
   const { isShiftOpen, currentShift } = useShift();
   const { requestLogout } = useLogoutFlow();
-  const isOwner = user?.role === 'owner';
+  const isAdmin = isAdminRole(user?.role);
 
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({ username: '', password: '', confirmPassword: '' });
   const [editMessage, setEditMessage] = useState(null);
   const [editError, setEditError] = useState(null);
+  const [activityFilter, setActivityFilter] = useState('all');
+  const [saving, setSaving] = useState(false);
 
   function openEdit(account) {
     setEditingId(account.id);
@@ -35,7 +70,7 @@ export default function SettingsPage() {
     setEditError(null);
   }
 
-  function handleCredentialSubmit(e) {
+  async function handleCredentialSubmit(e) {
     e.preventDefault();
     setEditMessage(null);
     setEditError(null);
@@ -45,17 +80,22 @@ export default function SettingsPage() {
       return;
     }
 
-    const result = updateAccountCredentials(editingId, {
-      username: editForm.username,
-      password: editForm.password || undefined
-    });
+    setSaving(true);
+    try {
+      const result = await updateAccountCredentials(editingId, {
+        username: editForm.username,
+        password: editForm.password || undefined
+      });
 
-    if (result.ok) {
-      setEditMessage('Credentials updated successfully.');
-      setEditForm((prev) => ({ ...prev, password: '', confirmPassword: '' }));
-      setTimeout(closeEdit, 1200);
-    } else {
-      setEditError(result.error);
+      if (result.ok) {
+        setEditMessage('Credentials updated successfully.');
+        setEditForm((prev) => ({ ...prev, password: '', confirmPassword: '' }));
+        setTimeout(closeEdit, 1200);
+      } else {
+        setEditError(result.error);
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -64,13 +104,16 @@ export default function SettingsPage() {
   }
 
   const editingAccount = users.find((u) => u.id === editingId);
+  const filteredActivity = activityLog
+    .filter((entry) => matchesActivityFilter(entry, activityFilter))
+    .slice(0, ACTIVITY_DISPLAY_LIMIT);
 
   return (
     <main className="main aura-page mod-page">
       <ModuleHeader
         badge="Security"
         title="Settings & Access"
-        description="Secure access — owner and staff accounts with activity tracking"
+        description="Secure access — admin and staff accounts with persistent activity tracking"
       />
 
       <section className="mod-section">
@@ -79,7 +122,7 @@ export default function SettingsPage() {
           <div className="mod-session-avatar">{user?.name?.charAt(0) ?? '?'}</div>
           <div>
             <strong>{user?.name}</strong>
-            <span className="mod-tag mod-tag--role">{user?.role}</span>
+            <span className="mod-tag mod-tag--role mod-tag--admin">{roleLabel(user?.role)}</span>
             <p className="mod-table-sub">@{user?.username}</p>
           </div>
           <button type="button" className="mod-btn mod-btn-danger" onClick={handleLogout}>
@@ -96,9 +139,9 @@ export default function SettingsPage() {
       <section className="mod-section">
         <h2 className="mod-section-title">User Accounts</h2>
         <p className="mod-section-desc">
-          {isOwner
-            ? 'Owner can update usernames and reset passwords for every account.'
-            : 'Contact the owner to change your login credentials.'}
+          {isAdmin
+            ? 'Admin can update usernames and reset passwords for every account.'
+            : 'Contact the admin to change your login credentials.'}
         </p>
         <div className="mod-table-wrap">
           <table className="mod-table">
@@ -107,7 +150,7 @@ export default function SettingsPage() {
                 <th>Username</th>
                 <th>Name</th>
                 <th>Role</th>
-                {isOwner && <th>Actions</th>}
+                {isAdmin && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -120,8 +163,12 @@ export default function SettingsPage() {
                     )}
                   </td>
                   <td>{u.name}</td>
-                  <td><span className={`mod-tag mod-tag--${u.role}`}>{u.role}</span></td>
-                  {isOwner && (
+                  <td>
+                    <span className={`mod-tag mod-tag--${u.role === 'admin' ? 'admin' : u.role}`}>
+                      {roleLabel(u.role)}
+                    </span>
+                  </td>
+                  {isAdmin && (
                     <td>
                       <button
                         type="button"
@@ -139,7 +186,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {isOwner && editingAccount && (
+      {isAdmin && editingAccount && (
         <section className="mod-section">
           <h2 className="mod-section-title">Edit Account — {editingAccount.name}</h2>
           <p className="mod-section-desc">
@@ -156,6 +203,7 @@ export default function SettingsPage() {
                   autoComplete="username"
                   minLength={3}
                   required
+                  disabled={saving}
                 />
               </label>
               <label className="mod-field mod-field-wide">
@@ -168,6 +216,7 @@ export default function SettingsPage() {
                   autoComplete="new-password"
                   minLength={6}
                   placeholder="Leave blank to keep current password"
+                  disabled={saving}
                 />
               </label>
               <label className="mod-field mod-field-wide">
@@ -180,14 +229,17 @@ export default function SettingsPage() {
                   autoComplete="new-password"
                   minLength={6}
                   placeholder="Required if setting a new password"
+                  disabled={saving}
                 />
               </label>
             </div>
             {editError && <p className="mod-form-error">{editError}</p>}
             {editMessage && <p className="mod-form-success">{editMessage}</p>}
             <div className="mod-form-actions">
-              <button type="button" className="mod-btn" onClick={closeEdit}>Cancel</button>
-              <button type="submit" className="mod-btn mod-btn-primary">Save Credentials</button>
+              <button type="button" className="mod-btn" onClick={closeEdit} disabled={saving}>Cancel</button>
+              <button type="submit" className="mod-btn mod-btn-primary" disabled={saving}>
+                {saving ? 'Saving…' : 'Save Credentials'}
+              </button>
             </div>
           </form>
         </section>
@@ -195,14 +247,47 @@ export default function SettingsPage() {
 
       <section className="mod-section">
         <h2 className="mod-section-title">User Activity Tracking</h2>
-        <div className="mod-activity-list">
-          {activityLog.slice(0, 20).map((a) => (
-            <div key={a.id} className="mod-activity-item">
-              <span className="mod-activity-time">{formatDate(a.timestamp)}</span>
-              <strong>{a.userName}</strong>
-              <span>{a.action}</span>
-            </div>
-          ))}
+        <p className="mod-section-desc">
+          Showing latest {ACTIVITY_DISPLAY_LIMIT} entries · stored locally and kept across sessions.
+        </p>
+        <div className="mod-filters">
+          <div className="mod-chips">
+            {ACTIVITY_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`mod-chip${activityFilter === f.id ? ' active' : ''}`}
+                onClick={() => setActivityFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="mod-table-wrap">
+          <table className="mod-table mod-table--activity">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>User</th>
+                <th>Role</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredActivity.map((a) => (
+                <tr key={a.id}>
+                  <td>{formatDate(a.timestamp)}</td>
+                  <td>{a.userName}</td>
+                  <td>{a.userRole ? roleLabel(a.userRole) : '—'}</td>
+                  <td>{a.action}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filteredActivity.length === 0 && (
+            <p className="mod-empty">No activity entries match this filter.</p>
+          )}
         </div>
       </section>
     </main>

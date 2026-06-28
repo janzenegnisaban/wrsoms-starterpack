@@ -12,12 +12,20 @@ import { useShift } from '../../context/ShiftContext';
 import { WHITE_LABEL_CONFIG } from '../../config/whiteLabel';
 import { buildReceiptHtml } from '../../utils/posHardware';
 import ReceiptModal from '../ReceiptModal';
+import {
+  GCASH_RECEIPT_REF_HINT,
+  GCASH_RECEIPT_REF_LABEL,
+  GCASH_RECEIPT_REF_PLACEHOLDER,
+  isValidGcashReference,
+  normalizeGcashReference
+} from '../../utils/gcashReference';
+import { DISCOUNT_TYPES } from '../../utils/orderDiscount';
 
 const DELIVERY_FEE_SERVICE = MOCK_SERVICES.find((s) => s.id === 'SVC-005');
 const ORDER_TYPE_LABELS = { walk_in: 'Walk-in', delivery: 'Delivery', pickup: 'Pickup' };
 
 export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
-  const { customers, createOrder, recordPayment, searchCustomers } = useAppData();
+  const { customers, createOrder, completeSalePayment, searchCustomers } = useAppData();
   const { user, logActivity } = useAuth();
   const { currentShift, isShiftOpen, recordShiftSale, kickDrawer, printReceipt } = useShift();
   const {
@@ -37,7 +45,13 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
     removeItem,
     clearOrder,
     checkout,
-    addService
+    addService,
+    paymentMethod,
+    setPaymentMethod,
+    discountType,
+    discountValue,
+    setDiscountType,
+    setDiscountValue
   } = useOrder();
 
   const [customerQuery, setCustomerQuery] = useState('');
@@ -48,6 +62,7 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
   const [checkoutMsg, setCheckoutMsg] = useState(null);
   const [showConfirm, setShowConfirm] = useState(false);
   const [amountTendered, setAmountTendered] = useState('');
+  const [gcashReference, setGcashReference] = useState('');
   const [receipt, setReceipt] = useState(null);
 
   const isRegisteredCustomer = customer.id !== 'walk-in';
@@ -66,6 +81,21 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
   const tenderedAmount = Number(amountTendered) || 0;
   const changeDue = tenderedAmount - totals.total;
   const hasTenderedInput = amountTendered.trim() !== '';
+  const isCash = paymentMethod === 'cash';
+  const isGcash = paymentMethod === 'gcash';
+  const gcashRef = normalizeGcashReference(gcashReference);
+  const hasValidGcashRef = isValidGcashReference(gcashReference);
+  const hasDiscount = totals.discountAmount > 0;
+  const isDiscountFixed = discountType === DISCOUNT_TYPES.FIXED;
+  const isDiscountPercent = discountType === DISCOUNT_TYPES.PERCENT;
+  const isDelivery = orderType === 'delivery';
+  const hasDeliveryAddress = Boolean(customerRecord.address?.trim());
+  const deliveryValid = !isDelivery || (isRegisteredCustomer && hasDeliveryAddress);
+  const deliveryWarning = isDelivery && !deliveryValid
+    ? !isRegisteredCustomer
+      ? 'Select a registered customer with a delivery address'
+      : 'Add a delivery address on the customer record first'
+    : null;
 
   function handleSearchKey(e) {
     if (e.key === 'Enter' && searchResults.length > 0) {
@@ -101,6 +131,7 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
     setShowConfirm(false);
     setCheckoutMsg(null);
     setAmountTendered('');
+    setGcashReference('');
   }
 
   function handleAddDeliveryFee() {
@@ -111,13 +142,31 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
 
   function handleCompleteClick() {
     if (items.length === 0) return;
-    if (hasTenderedInput && changeDue < 0) return;
+    if (isDelivery && !deliveryValid) {
+      setCheckoutMsg(deliveryWarning);
+      setTimeout(() => setCheckoutMsg(null), 4000);
+      return;
+    }
+    if (isCash && hasTenderedInput && changeDue < 0) return;
+    if (isGcash && !hasValidGcashRef) return;
     setShowConfirm(true);
   }
 
   function handleConfirmCheckout() {
     if (!isShiftOpen) {
       setCheckoutMsg('Open your shift first (starting cash at login).');
+      setShowConfirm(false);
+      return;
+    }
+
+    if (isDelivery && !deliveryValid) {
+      setCheckoutMsg(deliveryWarning);
+      setShowConfirm(false);
+      return;
+    }
+
+    if (isGcash && !hasValidGcashRef) {
+      setCheckoutMsg('Enter the reference number from the customer\'s GCash receipt.');
       setShowConfirm(false);
       return;
     }
@@ -130,27 +179,37 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
       refillUnitPrice,
       type: orderType,
       items: items.map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
+      subtotal: totals.subtotal,
+      discountType,
+      discountValue: discountType === DISCOUNT_TYPES.NONE ? 0 : discountValue,
+      discountAmount: totals.discountAmount,
       total: totals.total,
-      paymentMethod: 'cash',
+      paymentMethod,
+      gcashReference: isGcash ? gcashRef : undefined,
       address: customerRecord.address ?? '',
       shiftId: currentShift?.id ?? null,
-      amountTendered: tenderedAmount,
-      changeDue: Math.max(0, changeDue)
+      amountTendered: isCash ? tenderedAmount : undefined,
+      changeDue: isCash ? Math.max(0, changeDue) : undefined,
+      recordedBy: user?.name ?? 'Staff'
     });
 
-    recordPayment({
+    completeSalePayment({
       orderId: order.id,
       customerName: customer.name,
       amount: totals.total,
-      method: 'cash',
+      method: paymentMethod,
       recordedBy: user?.name ?? 'Staff',
-      shiftId: currentShift?.id ?? null
+      shiftId: currentShift?.id ?? null,
+      gcashReference: isGcash ? gcashRef : undefined
     });
 
     const typeLabel = ORDER_TYPE_LABELS[orderType] ?? orderType;
-    logActivity(`Completed order ${order.id} — ${formatCurrencyDecimal(totals.total)} (cash)`);
-    recordShiftSale(totals.total);
-    kickDrawer('sale');
+    const methodLabel = isGcash ? 'GCash' : 'cash';
+    logActivity(`Completed order ${order.id} — ${formatCurrencyDecimal(totals.total)} (${methodLabel})`);
+    recordShiftSale(totals.total, paymentMethod);
+    if (isCash) {
+      kickDrawer('sale');
+    }
 
     setReceipt({
       orderId: order.id,
@@ -161,14 +220,21 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
       stationName: WHITE_LABEL_CONFIG.stationName,
       timestamp: new Date().toLocaleString('en-PH'),
       items: order.items,
+      subtotal: totals.subtotal,
+      discountType,
+      discountValue: discountType === DISCOUNT_TYPES.NONE ? 0 : discountValue,
+      discountAmount: totals.discountAmount,
       total: totals.total,
-      amountTendered: tenderedAmount,
-      changeDue
+      paymentMethod,
+      gcashReference: isGcash ? gcashRef : undefined,
+      amountTendered: isCash ? tenderedAmount : undefined,
+      changeDue: isCash ? changeDue : undefined
     });
 
     checkout();
     setShowConfirm(false);
     setAmountTendered('');
+    setGcashReference('');
     setCheckoutMsg(`${order.id} · ${typeLabel} · ${formatCurrencyDecimal(totals.total)}`);
     setTimeout(() => setCheckoutMsg(null), 4000);
   }
@@ -382,6 +448,10 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
           </div>
         )}
 
+        {deliveryWarning && (
+          <p className="aura-delivery-warning" role="alert">{deliveryWarning}</p>
+        )}
+
         {isRegisteredCustomer && (
           <div className="aura-extra-items">
             <button
@@ -505,10 +575,26 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
               <li><span>Refills</span><strong>{refillQty} × {formatCurrencyDecimal(refillUnitPrice)}</strong></li>
             )}
             <li><span>Type</span><strong>{ORDER_TYPE_LABELS[orderType]}</strong></li>
-            {hasTenderedInput && (
+            {isDelivery && hasDeliveryAddress && (
+              <li><span>Deliver to</span><strong>{customerRecord.address}</strong></li>
+            )}
+            <li><span>Payment</span><strong>{isGcash ? 'GCash' : 'Cash'}</strong></li>
+            {isCash && hasTenderedInput && (
               <>
                 <li><span>Received</span><strong>{formatCurrencyDecimal(tenderedAmount)}</strong></li>
                 <li><span>Change</span><strong>{formatCurrencyDecimal(Math.max(0, changeDue))}</strong></li>
+              </>
+            )}
+            {isGcash && (
+              <li><span>Receipt ref</span><strong>{gcashRef || '—'}</strong></li>
+            )}
+            {hasDiscount && (
+              <>
+                <li><span>Subtotal</span><strong>{formatCurrencyDecimal(totals.subtotal)}</strong></li>
+                <li>
+                  <span>Discount</span>
+                  <strong>-{formatCurrencyDecimal(totals.discountAmount)}</strong>
+                </li>
               </>
             )}
             <li className="aura-checkout-confirm-total">
@@ -532,57 +618,162 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
         receipt={receipt}
         onClose={() => setReceipt(null)}
         onPrint={() => printReceipt(buildReceiptHtml(receipt, WHITE_LABEL_CONFIG))}
-        onOpenDrawer={() => kickDrawer('receipt')}
+        onOpenDrawer={receipt?.paymentMethod === 'cash' ? () => kickDrawer('receipt') : undefined}
       />
 
       <footer className={`aura-order-foot${items.length > 0 ? ' aura-order-foot--cash' : ''}`}>
         {items.length > 0 ? (
           <>
-            <div className="aura-money-strip">
-              <div className="aura-money-col">
-                <span className="aura-money-label">Total</span>
-                <strong className="aura-money-value aura-money-value--total">
-                  {formatCurrencyDecimal(totals.total)}
-                </strong>
+            <div className="aura-discount-row">
+              <span className="aura-money-label">Discount</span>
+              <div className="aura-pay-btns aura-pay-btns--foot">
+                <button
+                  type="button"
+                  className={`aura-pay-btn aura-pay-btn--foot${discountType === DISCOUNT_TYPES.NONE ? ' active' : ''}`}
+                  onClick={() => setDiscountType(DISCOUNT_TYPES.NONE)}
+                >
+                  None
+                </button>
+                <button
+                  type="button"
+                  className={`aura-pay-btn aura-pay-btn--foot${isDiscountFixed ? ' active' : ''}`}
+                  onClick={() => setDiscountType(DISCOUNT_TYPES.FIXED)}
+                >
+                  ₱ Off
+                </button>
+                <button
+                  type="button"
+                  className={`aura-pay-btn aura-pay-btn--foot${isDiscountPercent ? ' active' : ''}`}
+                  onClick={() => setDiscountType(DISCOUNT_TYPES.PERCENT)}
+                >
+                  % Off
+                </button>
               </div>
-              <div className="aura-money-col aura-money-col--input">
-                <span className="aura-money-label">Received</span>
-                <div className="aura-money-input-wrap">
-                  <span>₱</span>
+              {(isDiscountFixed || isDiscountPercent) && (
+                <div className="aura-discount-input-wrap">
+                  <span>{isDiscountPercent ? '%' : '₱'}</span>
                   <input
-                    id="amount-tendered"
                     type="number"
                     className="aura-money-input"
                     min="0"
-                    step="1"
+                    max={isDiscountPercent ? 100 : undefined}
+                    step={isDiscountPercent ? 1 : 1}
                     placeholder="0"
-                    value={amountTendered}
-                    onChange={(e) => setAmountTendered(e.target.value)}
+                    value={discountValue || ''}
+                    onChange={(e) => setDiscountValue(e.target.value)}
                   />
                 </div>
+              )}
+            </div>
+            {(items.length > 0) && (
+              <div className="aura-totals-breakdown">
+                <div className="aura-totals-line">
+                  <span>Subtotal</span>
+                  <span>{formatCurrencyDecimal(totals.subtotal)}</span>
+                </div>
+                {hasDiscount && (
+                  <div className="aura-totals-line aura-totals-line--discount">
+                    <span>Discount</span>
+                    <span>-{formatCurrencyDecimal(totals.discountAmount)}</span>
+                  </div>
+                )}
+                <div className="aura-totals-line aura-totals-line--total">
+                  <span>Total</span>
+                  <strong>{formatCurrencyDecimal(totals.total)}</strong>
+                </div>
+              </div>
+            )}
+            <div className="aura-pay-method-row">
+              <span className="aura-money-label">Payment</span>
+              <div className="aura-pay-btns aura-pay-btns--foot">
                 <button
                   type="button"
-                  className="aura-money-exact"
-                  onClick={() => setAmountTendered(String(totals.total))}
+                  className={`aura-pay-btn aura-pay-btn--foot${isCash ? ' active' : ''}`}
+                  onClick={() => setPaymentMethod('cash')}
                 >
-                  Exact
+                  Cash
+                </button>
+                <button
+                  type="button"
+                  className={`aura-pay-btn aura-pay-btn--foot${isGcash ? ' active' : ''}`}
+                  onClick={() => setPaymentMethod('gcash')}
+                >
+                  GCash
                 </button>
               </div>
-              <div className="aura-money-col">
-                <span className="aura-money-label">{hasTenderedInput && changeDue < 0 ? 'Short' : 'Change'}</span>
-                <strong
-                  className={`aura-money-value${
-                    !hasTenderedInput
-                      ? ''
-                      : changeDue >= 0
-                        ? ' aura-money-value--change-ok'
-                        : ' aura-money-value--change-short'
-                  }`}
-                >
-                  {hasTenderedInput ? formatCurrencyDecimal(Math.abs(changeDue)) : '—'}
-                </strong>
-              </div>
             </div>
+            {isCash ? (
+              <div className="aura-money-strip">
+                <div className="aura-money-col">
+                  <span className="aura-money-label">Total</span>
+                  <strong className="aura-money-value aura-money-value--total">
+                    {formatCurrencyDecimal(totals.total)}
+                  </strong>
+                </div>
+                <div className="aura-money-col aura-money-col--input">
+                  <span className="aura-money-label">Received</span>
+                  <div className="aura-money-input-wrap">
+                    <span>₱</span>
+                    <input
+                      id="amount-tendered"
+                      type="number"
+                      className="aura-money-input"
+                      min="0"
+                      step="1"
+                      placeholder="0"
+                      value={amountTendered}
+                      onChange={(e) => setAmountTendered(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="aura-money-exact"
+                    onClick={() => setAmountTendered(String(totals.total))}
+                  >
+                    Exact
+                  </button>
+                </div>
+                <div className="aura-money-col">
+                  <span className="aura-money-label">{hasTenderedInput && changeDue < 0 ? 'Short' : 'Change'}</span>
+                  <strong
+                    className={`aura-money-value${
+                      !hasTenderedInput
+                        ? ''
+                        : changeDue >= 0
+                          ? ' aura-money-value--change-ok'
+                          : ' aura-money-value--change-short'
+                    }`}
+                  >
+                    {hasTenderedInput ? formatCurrencyDecimal(Math.abs(changeDue)) : '—'}
+                  </strong>
+                </div>
+              </div>
+            ) : (
+              <div className="aura-money-strip aura-money-strip--gcash">
+                <div className="aura-money-col">
+                  <span className="aura-money-label">Total</span>
+                  <strong className="aura-money-value aura-money-value--total">
+                    {formatCurrencyDecimal(totals.total)}
+                  </strong>
+                </div>
+                <div className="aura-money-col aura-money-col--input aura-money-col--gcash-ref">
+                  <span className="aura-money-label">{GCASH_RECEIPT_REF_LABEL} *</span>
+                  <div className="aura-money-input-wrap">
+                    <input
+                      type="text"
+                      className="aura-money-input"
+                      placeholder={GCASH_RECEIPT_REF_PLACEHOLDER}
+                      value={gcashReference}
+                      onChange={(e) => setGcashReference(e.target.value)}
+                      inputMode="text"
+                      autoComplete="off"
+                      aria-required="true"
+                    />
+                  </div>
+                  <span className="aura-gcash-ref-hint">{GCASH_RECEIPT_REF_HINT}</span>
+                </div>
+              </div>
+            )}
             <span className="aura-order-foot-items">{totals.itemCount} items</span>
           </>
         ) : (
@@ -600,7 +791,13 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
           type="button"
           className="aura-checkout-btn"
           onClick={handleCompleteClick}
-          disabled={items.length === 0 || showConfirm || (hasTenderedInput && changeDue < 0)}
+          disabled={
+            items.length === 0
+            || showConfirm
+            || (isDelivery && !deliveryValid)
+            || (isCash && hasTenderedInput && changeDue < 0)
+            || (isGcash && !hasValidGcashRef)
+          }
         >
           Complete Order
         </button>

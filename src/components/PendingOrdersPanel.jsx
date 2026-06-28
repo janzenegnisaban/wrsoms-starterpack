@@ -31,7 +31,16 @@ export default function PendingOrdersPanel({ orders }) {
           {orders.map((order) => (
             <li
               key={order.id}
-              className={`pending-item${order.priority === 'urgent' ? ' pending-item--urgent' : ''}`}
+              className={`pending-item pending-item--clickable${order.priority === 'urgent' ? ' pending-item--urgent' : ''}`}
+              onClick={() => window.dispatchEvent(new CustomEvent('navigate-orders'))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  window.dispatchEvent(new CustomEvent('navigate-orders'));
+                }
+              }}
+              role="button"
+              tabIndex={0}
             >
               <div className="pending-item-top">
                 <span className="pending-id">{order.id}</span>

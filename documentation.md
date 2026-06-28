@@ -48,14 +48,20 @@ Reference for the dashboard UI: what each section does, how it behaves, and whic
 ### Orders — `OrdersPage.jsx`
 | Feature | Status |
 |---------|--------|
-| Create New Order | ✓ via Current Order panel (gallon refill workflow) |
-| Gallon Refill Qty & Price | ✓ in Current Order panel |
-| Walk-in Orders | ✓ |
-| Delivery Orders | ✓ |
-| Order Status (Pending, Processing, Delivered, Cancelled) | ✓ |
+| Create New Order | ✓ via Sales panel or **+ Create New Order** button |
+| Walk-in Orders | ✓ Waiting queue |
+| Delivery Orders | ✓ Delivery queue; checkout requires registered customer + address |
+| Order Status (Pending, Processing, Delivered, Cancelled) | ✓ dropdown + quick actions |
+| Status audit trail | ✓ `statusUpdatedAt` + `statusHistory[]` on each change |
 | Fulfillment queues (Waiting, Delivery, Pickup) | ✓ |
-| Quick status actions (Start, Done, Delivered) | ✓ |
-| Order History | ✓ |
+| Order History | ✓ **History** tab — delivered/cancelled orders for current shift |
+| Staff-only access | ✓ Admin uses Reports for cross-period order data |
+
+**Delivery checkout:** registered customer with a delivery address required; inline warning if missing.
+
+**New Refill** from Customers preloads customer with order type **Pickup**.
+
+**Dashboard:** pending order rows link to Orders page.
 
 ### Payments — `PaymentsPage.jsx`
 | Feature | Status |
@@ -65,6 +71,8 @@ Reference for the dashboard UI: what each section does, how it behaves, and whic
 | Payment Recording | ✓ |
 | Payment History | ✓ |
 
+Shift expected drawer cash includes **cash sales only** — GCash collections are tracked separately and do not affect over/short.
+
 ### Reports — `ReportsPage.jsx`
 | Feature | Status |
 |---------|--------|
@@ -73,22 +81,26 @@ Reference for the dashboard UI: what each section does, how it behaves, and whic
 | Monthly Sales Report | ✓ |
 | Order Summary Report | ✓ |
 
+Revenue includes all **non-cancelled** orders (including pending walk-in POS sales). Reports page includes dashboard-style charts (revenue trend, hourly sales, status, payment mix, channels), period selector (Today / 7 days / 30 days), and **CSV + PDF** export per report. Admin-only access.
+
 ### Security — `LoginPage.jsx` · `SettingsPage.jsx`
 
 | Account | Username | Password | Role |
 |---------|----------|----------|------|
-| **Owner 1** | `owner1` | `owner123` | Owner (full access) |
+| **Admin 1** | `admin1` | `admin123` | Admin (full access) |
 | **Staff 1** | `staff1` | `staff123` | Staff |
 | **Staff 2** | `staff2` | `staff123` | Staff |
 | **Staff 3** | `staff3` | `staff123` | Staff |
 
 | Feature | Status |
 |---------|--------|
-| Owner Account | ✓ |
+| Admin Account | ✓ |
 | Staff Accounts (×3) | ✓ |
 | Username & Password Login | ✓ |
-| Owner Change Password (Settings) | ✓ owner only |
+| Admin Change Password (Settings) | ✓ admin only |
 | User Activity Tracking | ✓ |
+
+Passwords are **hashed locally** (PBKDF2) in browser storage. Activity log persists in `localStorage` and includes login, logout, and failed login attempts. Admin-only pages: **Payments**, **Reports**, **Settings**. Legacy `owner1` accounts auto-migrate to `admin1` on first load.
 
 ---
 
@@ -113,9 +125,10 @@ Used on **Dashboard** and **Services** (right 40% panel).
 4. Staff chooses **Walk-in**, **Delivery**, or **Pickup**.
 5. For **Delivery**: address shown + one-tap **Add delivery fee**.
 6. Optional **Add other items** for bottles, new jug, etc.
-7. **Payment** — cash only; enter received amount and change in footer.
-8. **Receipt** — shown after each completed order (print or open drawer).
-9. **Complete Order** → confirm summary → order saved.
+7. **Discount** — optional None, ₱ Off, or % Off before payment.
+8. **Payment** — Cash or GCash at checkout. For GCash, staff must enter the **reference number from the customer's GCash receipt** (for owner verification in GCash transaction history). Manual recording also available on Payments page.
+9. **Receipt** — shown after each completed order (print or open drawer).
+10. **Complete Order** → confirm summary → order saved.
 
 ### Shift, drawer & reports — `ReportsPage` · `ShiftPanel`
 
@@ -133,7 +146,7 @@ Receipts print via browser or Electron print dialog. Cash drawer uses Electron s
 
 ### Customers — New Refill
 
-From **Customers** page, **New Refill** on any row opens **Services** with that customer pre-loaded in Current Order.
+From **Customers** page, **New Refill** on any row opens **Sales** with that customer pre-loaded and order type set to **Pickup**.
 
 ### Orders — fulfillment queues
 
@@ -143,8 +156,47 @@ From **Customers** page, **New Refill** on any row opens **Services** with that 
 | **Waiting** | Walk-in orders pending or processing |
 | **Delivery** | Active delivery orders |
 | **Pickup** | Active pickup orders |
+| **History** | Delivered and cancelled orders this shift |
 
 Quick actions: **Start** → **Done** / **Delivered** / **Picked up** based on order type.
+
+---
+
+## Sales transactions
+
+Track all sales transactions accurately — income record and daily activity.
+
+| Checklist | Status | Where |
+|-----------|--------|-------|
+| **Record Sales** | ✓ | POS checkout (`AuraOrderPanel`) — order + payment saved on Complete Order |
+| **View Sales History** | ✓ | **Reports** page — Sales History table filtered by Today / 7 days / 30 days (admin only) |
+| **Daily Sales Summary** | ✓ | **Dashboard** — Today's Sales section (calendar day, all roles) |
+| **Basic Discount Recording** | ✓ | POS checkout — fixed ₱ off or % off before payment |
+
+### Order fields (persisted)
+
+| Field | Description |
+|-------|-------------|
+| `subtotal` | Sum of line items before discount |
+| `discountType` | `none` · `fixed` · `percent` |
+| `discountValue` | Raw input (e.g. 10 for ₱10 or 10%) |
+| `discountAmount` | Computed peso amount deducted |
+| `total` | Amount charged (`subtotal − discountAmount`) |
+
+Payment `amount` always matches `order.total`. Discount appears on receipt, CSV/PDF exports, and sales history.
+
+### Discount rules (POS)
+
+- **None** — no discount; `total = subtotal`
+- **₱ Off** — fixed amount, capped at subtotal
+- **% Off** — percentage 0–100, rounded to centavos, capped at subtotal
+
+### Staff vs admin
+
+| Role | Record sales | Daily summary | Full sales history |
+|------|--------------|---------------|-------------------|
+| Staff | POS | Dashboard — Today's Sales | — |
+| Admin | POS | Dashboard — Today's Sales | Reports — Sales History |
 
 ---
 
@@ -180,14 +232,24 @@ CSS variables: `--layout-dashboard: 60%` · `--layout-order: 40%` in `src/index.
 
 ## Dashboard sections
 
-### Today's Sales
+### Shift Performance (KPI grid)
 
 | | |
 |---|---|
-| **Shows** | Total revenue today, trend % vs yesterday, comparison subtitle |
-| **Logic** | Sum paid/completed orders for the current calendar day |
-| **Trend** | `(today − yesterday) ÷ yesterday × 100` |
-| **Component** | `KpiCard` via `KpiGrid` |
+| **Shows** | Shift sales revenue, orders this shift, pending orders, active customers |
+| **Logic** | Orders where `shiftId` matches the open drawer session |
+| **Component** | `KpiGrid` · `KpiCard` |
+
+---
+
+### Today's Sales (calendar day)
+
+| | |
+|---|---|
+| **Shows** | Order count, revenue, cash/GCash split, discounts given, recent transactions |
+| **Logic** | All non-cancelled orders for the current calendar day (all shifts) |
+| **Component** | `DailySalesSummary` |
+| **Note** | Distinct from shift KPIs above — does not reset when drawer opens |
 
 ---
 
@@ -254,6 +316,7 @@ App
     ├── Topbar
     ├── KpiGrid
     │   └── KpiCard × 4
+    ├── DailySalesSummary
     └── panels-grid
         ├── PendingOrdersPanel
         ├── LowStockPanel

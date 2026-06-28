@@ -39,6 +39,22 @@ export function buildReceiptHtml(receipt, brand) {
     )
     .join('');
 
+  const isGcash = receipt.paymentMethod === 'gcash';
+  const hasDiscount = (receipt.discountAmount ?? 0) > 0;
+  const subtotal = receipt.subtotal ?? receipt.total;
+  const discountLabel = hasDiscount
+    ? `Discount${receipt.discountType === 'percent' ? ` (${receipt.discountValue}%)` : ''}`
+    : '';
+  const discountRows = hasDiscount
+    ? `<tr><td>Subtotal</td><td style="text-align:right">${brand.currencySymbol}${subtotal.toFixed(2)}</td></tr>
+    <tr><td>${discountLabel}</td><td style="text-align:right">-${brand.currencySymbol}${receipt.discountAmount.toFixed(2)}</td></tr>`
+    : '';
+  const paymentRows = isGcash
+    ? `<tr><td>Paid via</td><td style="text-align:right">GCash</td></tr>
+    <tr><td>Receipt ref</td><td style="text-align:right">${receipt.gcashReference ?? '—'}</td></tr>`
+    : `<tr><td>Received</td><td style="text-align:right">${brand.currencySymbol}${(receipt.amountTendered ?? 0).toFixed(2)}</td></tr>
+    <tr><td>Change</td><td style="text-align:right">${brand.currencySymbol}${Math.max(0, receipt.changeDue ?? 0).toFixed(2)}</td></tr>`;
+
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt ${receipt.orderId}</title>
 <style>
   body { font-family: 'Courier New', monospace; font-size: 12px; width: 280px; margin: 0 auto; padding: 12px; color: #111; }
@@ -63,9 +79,9 @@ export function buildReceiptHtml(receipt, brand) {
   <table>${lines}</table>
   <div class="divider"></div>
   <table>
+    ${discountRows}
     <tr class="total-row"><td>TOTAL</td><td style="text-align:right">${brand.currencySymbol}${receipt.total.toFixed(2)}</td></tr>
-    <tr><td>Received</td><td style="text-align:right">${brand.currencySymbol}${receipt.amountTendered.toFixed(2)}</td></tr>
-    <tr><td>Change</td><td style="text-align:right">${brand.currencySymbol}${Math.max(0, receipt.changeDue).toFixed(2)}</td></tr>
+    ${paymentRows}
   </table>
   <div class="thanks">Thank you — please come again!</div>
 </body></html>`;

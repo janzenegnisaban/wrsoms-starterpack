@@ -1,3 +1,6 @@
+import { getExpectedCash } from './shiftOrders';
+import { getPaymentsForPeriod } from './businessReports';
+
 export function downloadCsv(filename, rows) {
   const csv = rows
     .map((row) =>
@@ -30,7 +33,9 @@ export function buildShiftReportRows(shift, orders = [], payments = []) {
     return shiftOrders.some((o) => o.id === p.orderId);
   });
 
-  const expectedCash = (shift.startingCash ?? 0) + (shift.totalSales ?? 0);
+  const expectedCash = getExpectedCash(shift);
+  const cashSales = shift.cashSales ?? shift.totalSales ?? 0;
+  const gcashSales = shift.gcashSales ?? 0;
   const closingCash = shift.closingCash ?? 0;
   const overShort = closingCash - expectedCash;
 
@@ -43,6 +48,8 @@ export function buildShiftReportRows(shift, orders = [], payments = []) {
     ['Closed By', shift.closedBy ?? '—'],
     ['Starting Cash', shift.startingCash ?? 0],
     ['Total Sales', shift.totalSales ?? 0],
+    ['Cash Sales', cashSales],
+    ['GCash Sales', gcashSales],
     ['Order Count', shift.orderCount ?? 0],
     ['Drawer Opens', shift.drawerOpens ?? 0],
     ['Expected Cash', expectedCash],
@@ -50,7 +57,7 @@ export function buildShiftReportRows(shift, orders = [], payments = []) {
     ['Over/Short', shift.closedAt ? overShort : '—'],
     [],
     ['Orders'],
-    ['Order ID', 'Customer', 'Nickname', 'Type', 'Refills', 'Total', 'Received', 'Change', 'Status', 'Date']
+    ['Order ID', 'Customer', 'Nickname', 'Type', 'Refills', 'Subtotal', 'Discount', 'Total', 'Payment Method', 'Received', 'Change', 'Status', 'Date']
   ];
 
   const orderRows = shiftOrders.map((o) => [
@@ -59,20 +66,24 @@ export function buildShiftReportRows(shift, orders = [], payments = []) {
     o.customerNickname ?? '',
     o.type,
     o.gallonCountRefilled ?? '',
+    o.subtotal ?? o.total,
+    o.discountAmount ?? 0,
     o.total,
+    o.paymentMethod ?? 'cash',
     o.amountTendered ?? '',
     o.changeDue ?? '',
     o.status,
     formatReportDate(o.createdAt)
   ]);
 
-  const paymentHeader = [[], ['Payments'], ['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Date']];
+  const paymentHeader = [[], ['Payments'], ['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Receipt ref', 'Date']];
   const paymentRows = shiftPayments.map((p) => [
     p.id,
     p.orderId ?? '',
     p.customerName,
     p.amount,
     p.method,
+    p.gcashReference ?? '',
     formatReportDate(p.createdAt)
   ]);
 
@@ -84,29 +95,203 @@ export function downloadShiftReport(shift, orders, payments) {
   downloadCsv(`shift-report-${shift.id}-${date}.csv`, buildShiftReportRows(shift, orders, payments));
 }
 
-export function buildDailyReportRows(reportData, orders, brandName) {
-  const today = new Date().toISOString().slice(0, 10);
-  const todayOrders = orders.filter((o) => o.createdAt.startsWith(today));
+function orderExportRow(o) {
+  return [
+    o.id,
+    o.customerName,
+    o.type,
+    o.paymentMethod ?? 'cash',
+    o.gcashReference ?? '',
+    o.subtotal ?? o.total,
+    o.discountAmount ?? 0,
+    o.total,
+    o.status,
+    formatReportDate(o.createdAt)
+  ];
+}
+
+const ORDER_COLUMNS = [
+  'Order ID',
+  'Customer',
+  'Type',
+  'Payment Method',
+  'Receipt ref',
+  'Subtotal',
+  'Discount',
+  'Total',
+  'Status',
+  'Date'
+];
+
+function summaryRows(reportData, label, metric) {
+  const m = reportData[metric];
+  return [
+    [label],
+    ['Brand', ''],
+    ['Generated', formatReportDate(new Date().toISOString())],
+    [],
+    ['Summary'],
+    ['Metric', 'Value'],
+    ['Orders', m.count],
+    ['Revenue', m.total],
+    ['Discounts Given', m.discountTotal ?? 0],
+    ['Cash Collected', m.cashTotal ?? 0],
+    ['GCash Collected', m.gcashTotal ?? 0],
+    ['Growth vs prior period', `${m.growthPct ?? 0}%`],
+    []
+  ];
+}
+
+export function buildDailyReportRows(reportData, orders, payments, brandName) {
+  const periodOrders = reportData.periodOrders.today;
+  const periodPayments = getPaymentsForPeriod(payments, 'today');
+  const { cashTotal, gcashTotal } = reportData.daily;
 
   return [
     ['Daily Sales Report'],
     ['Brand', brandName],
-    ['Date', today],
+    ['Date', new Date().toISOString().slice(0, 10)],
     [],
     ['Summary'],
     ['Metric', 'Value'],
     ['Orders Today', reportData.daily.count],
     ['Revenue Today', reportData.daily.total],
-    ['Weekly Orders', reportData.weekly.count],
-    ['Weekly Revenue', reportData.weekly.total],
+    ['Discounts Given', reportData.daily.discountTotal ?? 0],
+    ['Cash Collected', cashTotal],
+    ['GCash Collected', gcashTotal],
+    ['Growth vs yesterday', `${reportData.daily.growthPct ?? 0}%`],
     [],
     ['Today Orders'],
-    ['Order ID', 'Customer', 'Type', 'Total', 'Status'],
-    ...todayOrders.map((o) => [o.id, o.customerName, o.type, o.total, o.status])
+    ORDER_COLUMNS,
+    ...periodOrders.map(orderExportRow),
+    [],
+    ['Today Payments'],
+    ['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Receipt ref', 'Date'],
+    ...periodPayments.map((p) => [
+      p.id,
+      p.orderId ?? '',
+      p.customerName,
+      p.amount,
+      p.method,
+      p.gcashReference ?? '',
+      formatReportDate(p.createdAt)
+    ])
   ];
 }
 
-export function downloadDailyReport(reportData, orders, brandName) {
+export function buildWeeklyReportRows(reportData, orders, payments, brandName) {
+  const periodOrders = reportData.periodOrders.week;
+  const periodPayments = getPaymentsForPeriod(payments, 'week');
+
+  return [
+    ...summaryRows(reportData, 'Weekly Sales Report', 'weekly').map((row, i) =>
+      i === 1 ? ['Brand', brandName] : row
+    ),
+    ['Period', 'Last 7 days'],
+    [],
+    ['Orders'],
+    ORDER_COLUMNS,
+    ...periodOrders.map(orderExportRow),
+    [],
+    ['Payments'],
+    ['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Receipt ref', 'Date'],
+    ...periodPayments.map((p) => [
+      p.id,
+      p.orderId ?? '',
+      p.customerName,
+      p.amount,
+      p.method,
+      p.gcashReference ?? '',
+      formatReportDate(p.createdAt)
+    ])
+  ];
+}
+
+export function buildMonthlyReportRows(reportData, orders, payments, brandName) {
+  const periodOrders = reportData.periodOrders.month;
+  const periodPayments = getPaymentsForPeriod(payments, 'month');
+
+  return [
+    ...summaryRows(reportData, 'Monthly Sales Report', 'monthly').map((row, i) =>
+      i === 1 ? ['Brand', brandName] : row
+    ),
+    ['Period', 'Last 30 days'],
+    [],
+    ['Orders'],
+    ORDER_COLUMNS,
+    ...periodOrders.map(orderExportRow),
+    [],
+    ['Payments'],
+    ['Payment ID', 'Order', 'Customer', 'Amount', 'Method', 'Receipt ref', 'Date'],
+    ...periodPayments.map((p) => [
+      p.id,
+      p.orderId ?? '',
+      p.customerName,
+      p.amount,
+      p.method,
+      p.gcashReference ?? '',
+      formatReportDate(p.createdAt)
+    ])
+  ];
+}
+
+export function buildOrderSummaryReportRows(reportData, orders, brandName) {
+  const s = reportData.orderSummary;
+  const salesOrders = orders.filter((o) => o.status !== 'cancelled');
+
+  return [
+    ['Order Summary Report'],
+    ['Brand', brandName],
+    ['Generated', formatReportDate(new Date().toISOString())],
+    [],
+    ['Status Counts'],
+    ['Status', 'Count'],
+    ['Pending', s.pending],
+    ['Processing', s.processing],
+    ['Delivered', s.delivered],
+    ['Cancelled', s.cancelled],
+    [],
+    ['Channel Counts'],
+    ['Type', 'Count'],
+    ['Walk-in', s.walkIn],
+    ['Delivery', s.delivery],
+    ['Pickup', s.pickup],
+    ['Total active orders', s.totalOrders],
+    [],
+    ['All Orders'],
+    ORDER_COLUMNS,
+    ...salesOrders.map(orderExportRow)
+  ];
+}
+
+export function downloadDailyReport(reportData, orders, payments, brandName) {
   const date = new Date().toISOString().slice(0, 10);
-  downloadCsv(`daily-report-${date}.csv`, buildDailyReportRows(reportData, orders, brandName));
+  downloadCsv(
+    `daily-report-${date}.csv`,
+    buildDailyReportRows(reportData, orders, payments, brandName)
+  );
+}
+
+export function downloadWeeklyReport(reportData, orders, payments, brandName) {
+  const date = new Date().toISOString().slice(0, 10);
+  downloadCsv(
+    `weekly-report-${date}.csv`,
+    buildWeeklyReportRows(reportData, orders, payments, brandName)
+  );
+}
+
+export function downloadMonthlyReport(reportData, orders, payments, brandName) {
+  const date = new Date().toISOString().slice(0, 10);
+  downloadCsv(
+    `monthly-report-${date}.csv`,
+    buildMonthlyReportRows(reportData, orders, payments, brandName)
+  );
+}
+
+export function downloadOrderSummaryReport(reportData, orders, brandName) {
+  const date = new Date().toISOString().slice(0, 10);
+  downloadCsv(
+    `order-summary-${date}.csv`,
+    buildOrderSummaryReportRows(reportData, orders, brandName)
+  );
 }

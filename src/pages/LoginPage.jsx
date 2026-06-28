@@ -7,12 +7,19 @@ export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
+    if (submitting) return;
     setError('');
-    const ok = login(username, password);
-    if (!ok) setError('Invalid username or password');
+    setSubmitting(true);
+    try {
+      const result = await login(username, password);
+      if (!result.ok) setError(result.error);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -36,6 +43,7 @@ export default function LoginPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
+              disabled={submitting}
               required
             />
           </label>
@@ -47,11 +55,18 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
+              disabled={submitting}
               required
             />
           </label>
           {error && <p className="login-error">{error}</p>}
-          <button type="submit" className="mod-btn mod-btn-primary login-submit">Sign In</button>
+          <button
+            type="submit"
+            className="mod-btn mod-btn-primary login-submit"
+            disabled={submitting}
+          >
+            {submitting ? 'Signing in…' : 'Sign In'}
+          </button>
         </form>
       </div>
     </div>
