@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { WHITE_LABEL_CONFIG } from './config/whiteLabel';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppDataProvider } from './context/AppDataContext';
+import { ServicesProvider } from './context/ServicesContext';
 import { OrderProvider } from './context/OrderContext';
 import AuraSidebar from './components/aura/AuraSidebar';
 import AuraLayout from './components/aura/AuraLayout';
@@ -12,6 +13,7 @@ import CustomersPage from './pages/CustomersPage';
 import OrdersPage from './pages/OrdersPage';
 import PaymentsPage from './pages/PaymentsPage';
 import ReportsPage from './pages/ReportsPage';
+import PricingPage from './pages/PricingPage';
 import SettingsPage from './pages/SettingsPage';
 import OrderPreloadListener from './components/OrderPreloadListener';
 import ShiftOpenGate from './components/ShiftOpenGate';
@@ -28,6 +30,7 @@ const PAGE_TITLES = {
   customers: 'Customers',
   payments: 'Payments',
   reports: 'Reports',
+  pricing: 'Pricing',
   settings: 'Settings'
 };
 
@@ -117,6 +120,11 @@ function AppShell() {
                 <ReportsPage />
               </RequireRole>
             )}
+            {page === 'pricing' && (
+              <RequireRole roles={[ROLES.ADMIN]}>
+                <PricingPage />
+              </RequireRole>
+            )}
             {page === 'settings' && (
               <RequireRole roles={[ROLES.ADMIN]}>
                 <SettingsPage />
@@ -134,9 +142,11 @@ export default function App() {
     <AuthProvider>
       <ShiftProvider>
         <AppDataProvider>
-          <OrderProvider>
-            <AppShell />
-          </OrderProvider>
+          <ServicesProvider>
+            <OrderProvider>
+              <AppShell />
+            </OrderProvider>
+          </ServicesProvider>
         </AppDataProvider>
       </ShiftProvider>
     </AuthProvider>

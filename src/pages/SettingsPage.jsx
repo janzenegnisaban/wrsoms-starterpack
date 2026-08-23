@@ -13,7 +13,8 @@ const ACTIVITY_FILTERS = [
   { id: 'orders', label: 'Orders' },
   { id: 'payments', label: 'Payments' },
   { id: 'shifts', label: 'Shifts' },
-  { id: 'security', label: 'Security' }
+  { id: 'security', label: 'Security' },
+  { id: 'pricing', label: 'Pricing' }
 ];
 
 function formatDate(iso) {
@@ -39,6 +40,9 @@ function matchesActivityFilter(entry, filter) {
   }
   if (filter === 'security') {
     return action.includes('credential') || action.includes('failed login');
+  }
+  if (filter === 'pricing') {
+    return action.includes('price') || action.includes('pricing');
   }
   return true;
 }

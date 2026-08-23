@@ -1,13 +1,12 @@
-import { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
 import {
   WALK_IN_CUSTOMER,
   computeOrderTotals,
-  findServiceByShortcut,
   DEFAULT_REFILL_PRICE,
-  DEFAULT_REFILL_SERVICE,
   REFILL_LINE_ID
 } from '../data/mockServices';
 import { applyOrderDiscount, DISCOUNT_TYPES } from '../utils/orderDiscount';
+import { useServices } from './ServicesContext';
 
 const OrderContext = createContext(null);
 
@@ -24,14 +23,14 @@ function createLineItem(service, qty = 1) {
   };
 }
 
-function buildRefillLine(refillQty, refillUnitPrice, customer) {
+function buildRefillLine(refillQty, refillUnitPrice, customer, refillService) {
   const nickname = customer.nickname?.trim() || customer.name;
   return {
     lineId: REFILL_LINE_ID,
-    serviceId: DEFAULT_REFILL_SERVICE?.id ?? 'SVC-001',
+    serviceId: refillService?.id ?? 'SVC-001',
     isCustomerRefill: true,
     name: `5-Gal Refill — ${nickname}`,
-    shortcut: DEFAULT_REFILL_SERVICE?.shortcut ?? 'R5',
+    shortcut: refillService?.shortcut ?? 'R5',
     price: refillUnitPrice,
     unit: 'gal',
     category: 'refill',
@@ -39,17 +38,19 @@ function buildRefillLine(refillQty, refillUnitPrice, customer) {
   };
 }
 
-function applyRefillLine(items, refillQty, refillUnitPrice, customer) {
+function applyRefillLine(items, refillQty, refillUnitPrice, customer, refillService) {
   const extras = items.filter((item) => item.lineId !== REFILL_LINE_ID);
   if (refillQty <= 0 || customer.id === 'walk-in') return extras;
-  return [...extras, buildRefillLine(refillQty, refillUnitPrice, customer)];
+  return [...extras, buildRefillLine(refillQty, refillUnitPrice, customer, refillService)];
 }
 
 export function OrderProvider({ children }) {
+  const { defaultRefillPrice, defaultRefillService, findByShortcut } = useServices();
+  const catalogRefillPrice = defaultRefillPrice ?? DEFAULT_REFILL_PRICE;
   const [items, setItems] = useState([]);
   const [customer, setCustomerState] = useState(WALK_IN_CUSTOMER);
   const [refillQty, setRefillQtyState] = useState(0);
-  const [refillUnitPrice, setRefillUnitPriceState] = useState(DEFAULT_REFILL_PRICE);
+  const [refillUnitPrice, setRefillUnitPriceState] = useState(catalogRefillPrice);
   const [orderType, setOrderType] = useState('walk_in');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [discountType, setDiscountTypeState] = useState(DISCOUNT_TYPES.NONE);
@@ -83,52 +84,58 @@ export function OrderProvider({ children }) {
     setDiscountValueState(Math.max(0, Number(value) || 0));
   }, []);
 
+  useEffect(() => {
+    if (refillQty === 0) {
+      setRefillUnitPriceState(catalogRefillPrice);
+    }
+  }, [catalogRefillPrice, refillQty]);
+
   const setCustomer = useCallback((nextCustomer) => {
     setCustomerState(nextCustomer);
     setRefillQtyState(0);
-    setRefillUnitPriceState(DEFAULT_REFILL_PRICE);
+    setRefillUnitPriceState(catalogRefillPrice);
     setItems((prev) => prev.filter((item) => item.lineId !== REFILL_LINE_ID));
-  }, []);
+  }, [catalogRefillPrice]);
 
   const loadCustomerForOrder = useCallback((customerData, options = {}) => {
     setCustomerState(customerData);
     setRefillQtyState(0);
-    setRefillUnitPriceState(DEFAULT_REFILL_PRICE);
+    setRefillUnitPriceState(catalogRefillPrice);
     setItems((prev) => prev.filter((item) => item.lineId !== REFILL_LINE_ID));
     if (options.orderType) setOrderType(options.orderType);
-  }, []);
+  }, [catalogRefillPrice]);
 
   const resetToWalkIn = useCallback(() => {
     setCustomerState(WALK_IN_CUSTOMER);
     setRefillQtyState(0);
-    setRefillUnitPriceState(DEFAULT_REFILL_PRICE);
+    setRefillUnitPriceState(catalogRefillPrice);
     setItems((prev) => prev.filter((item) => item.lineId !== REFILL_LINE_ID));
-  }, []);
+  }, [catalogRefillPrice]);
 
   const setRefillQty = useCallback(
     (nextQty) => {
       const max = Math.max(1, nextCustomerGallonCount(customer));
       const qty = Math.max(0, Math.min(max, nextQty));
       setRefillQtyState(qty);
-      setItems((prev) => applyRefillLine(prev, qty, refillUnitPrice, customer));
+      setItems((prev) => applyRefillLine(prev, qty, refillUnitPrice, customer, defaultRefillService));
     },
-    [customer, refillUnitPrice]
+    [customer, refillUnitPrice, defaultRefillService]
   );
 
   const setRefillUnitPrice = useCallback(
     (price) => {
       const unitPrice = Math.max(0, Number(price) || 0);
       setRefillUnitPriceState(unitPrice);
-      setItems((prev) => applyRefillLine(prev, refillQty, unitPrice, customer));
+      setItems((prev) => applyRefillLine(prev, refillQty, unitPrice, customer, defaultRefillService));
     },
-    [customer, refillQty]
+    [customer, refillQty, defaultRefillService]
   );
 
   const setRefillAll = useCallback(() => {
     const max = Math.max(1, nextCustomerGallonCount(customer));
     setRefillQtyState(max);
-    setItems((prev) => applyRefillLine(prev, max, refillUnitPrice, customer));
-  }, [customer, refillUnitPrice]);
+    setItems((prev) => applyRefillLine(prev, max, refillUnitPrice, customer, defaultRefillService));
+  }, [customer, refillUnitPrice, defaultRefillService]);
 
   const addService = useCallback((service, qty = 1) => {
     if (!service || qty < 1) return false;
@@ -153,7 +160,7 @@ export function OrderProvider({ children }) {
   }, []);
 
   const applyServiceInput = useCallback(() => {
-    const service = findServiceByShortcut(serviceInput);
+    const service = findByShortcut(serviceInput);
     if (!service) return false;
 
     const ok = addService(service, Number(serviceQty) || 1);
@@ -162,7 +169,7 @@ export function OrderProvider({ children }) {
       setServiceQty(1);
     }
     return ok;
-  }, [serviceInput, serviceQty, addService]);
+  }, [serviceInput, serviceQty, addService, findByShortcut]);
 
   const updateItemQty = useCallback((lineId, qty) => {
     if (qty < 1) return;
@@ -190,14 +197,14 @@ export function OrderProvider({ children }) {
     setItems([]);
     setCustomerState(WALK_IN_CUSTOMER);
     setRefillQtyState(0);
-    setRefillUnitPriceState(DEFAULT_REFILL_PRICE);
+    setRefillUnitPriceState(catalogRefillPrice);
     setOrderType('walk_in');
     setPaymentMethod('cash');
     setDiscountTypeState(DISCOUNT_TYPES.NONE);
     setDiscountValueState(0);
     setServiceInput('');
     setServiceQty(1);
-  }, []);
+  }, [catalogRefillPrice]);
 
   const checkout = useCallback(() => {
     if (items.length === 0) return null;

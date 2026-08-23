@@ -766,6 +766,33 @@
   margin-top: 12px;
 }
 
+.mod-price-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 150px;
+}
+
+.mod-price-field span {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #546e7a;
+}
+
+.mod-price-field .aura-input {
+  width: 100%;
+}
+
+.mod-btn:disabled,
+.mod-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mod-pricing-status {
+  margin: 0 0 14px;
+}
+
 /* Login */
 .login-page {
   min-height: 100vh;

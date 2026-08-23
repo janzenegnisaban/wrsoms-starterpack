@@ -8,6 +8,7 @@ export const NAV_ITEMS = [
   { id: 'pos', label: 'Sales', icon: 'pos', roles: [ROLES.ADMIN, ROLES.STAFF] },
   { id: 'payments', label: 'Payments', icon: 'pay', roles: [ROLES.ADMIN] },
   { id: 'reports', label: 'Reports', icon: 'chart', roles: [ROLES.ADMIN] },
+  { id: 'pricing', label: 'Pricing', icon: 'tag', roles: [ROLES.ADMIN] },
   { id: 'settings', label: 'Settings', icon: 'settings', roles: [ROLES.ADMIN] }
 ];
 

@@ -2,11 +2,8 @@ import { useState, useMemo } from 'react';
 import { useOrder } from '../../context/OrderContext';
 import { useAppData } from '../../context/AppDataContext';
 import { useAuth } from '../../context/AuthContext';
-import {
-  findServiceByQuery,
-  REFILL_LINE_ID,
-  MOCK_SERVICES
-} from '../../data/mockServices';
+import { REFILL_LINE_ID } from '../../data/mockServices';
+import { useServices } from '../../context/ServicesContext';
 import { formatCurrencyDecimal, getCustomerGallonLabel, getCustomerOrderLabel } from '../../utils/format';
 import { useShift } from '../../context/ShiftContext';
 import { WHITE_LABEL_CONFIG } from '../../config/whiteLabel';
@@ -21,10 +18,10 @@ import {
 } from '../../utils/gcashReference';
 import { DISCOUNT_TYPES } from '../../utils/orderDiscount';
 
-const DELIVERY_FEE_SERVICE = MOCK_SERVICES.find((s) => s.id === 'SVC-005');
 const ORDER_TYPE_LABELS = { walk_in: 'Walk-in', delivery: 'Delivery', pickup: 'Pickup' };
 
 export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
+  const { deliveryFeeService, searchServices } = useServices();
   const { customers, createOrder, completeSalePayment, searchCustomers } = useAppData();
   const { user, logActivity } = useAuth();
   const { currentShift, isShiftOpen, recordShiftSale, kickDrawer, printReceipt } = useShift();
@@ -72,7 +69,7 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
   const hasDeliveryFee = items.some((item) => item.serviceId === 'SVC-005');
   const customerRecord = customers.find((c) => c.id === customer.id) ?? customer;
 
-  const searchResults = useMemo(() => findServiceByQuery(searchQuery), [searchQuery]);
+  const searchResults = useMemo(() => searchServices(searchQuery), [searchQuery, searchServices]);
   const customerResults = useMemo(
     () => (customerQuery ? searchCustomers(customerQuery).slice(0, 6) : []),
     [customerQuery, searchCustomers]
@@ -135,8 +132,8 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
   }
 
   function handleAddDeliveryFee() {
-    if (DELIVERY_FEE_SERVICE && !hasDeliveryFee) {
-      addService(DELIVERY_FEE_SERVICE, 1);
+    if (deliveryFeeService && !hasDeliveryFee) {
+      addService(deliveryFeeService, 1);
     }
   }
 
@@ -437,9 +434,9 @@ export default function AuraOrderPanel({ mobileOpen = false, onCloseMobile }) {
               <span className="aura-delivery-label">Deliver to</span>
               {customerRecord.address}
             </p>
-            {!hasDeliveryFee && DELIVERY_FEE_SERVICE && (
+            {!hasDeliveryFee && deliveryFeeService && (
               <button type="button" className="aura-delivery-fee-btn" onClick={handleAddDeliveryFee}>
-                + Add delivery fee ({formatCurrencyDecimal(DELIVERY_FEE_SERVICE.price)})
+                + Add delivery fee ({formatCurrencyDecimal(deliveryFeeService.price)})
               </button>
             )}
             {hasDeliveryFee && (

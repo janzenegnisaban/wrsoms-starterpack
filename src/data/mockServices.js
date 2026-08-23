@@ -48,11 +48,11 @@ export const WALK_IN_CUSTOMER = {
   phone: ''
 };
 
-export function findServiceByQuery(query) {
+export function findServiceByQuery(query, services = MOCK_SERVICES) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
 
-  return MOCK_SERVICES.filter(
+  return services.filter(
     (s) =>
       s.name.toLowerCase().includes(q) ||
       s.shortcut.toLowerCase() === q ||
@@ -60,9 +60,9 @@ export function findServiceByQuery(query) {
   );
 }
 
-export function findServiceByShortcut(shortcut) {
+export function findServiceByShortcut(shortcut, services = MOCK_SERVICES) {
   const q = shortcut.trim().toUpperCase();
-  return MOCK_SERVICES.find((s) => s.shortcut.toUpperCase() === q) ?? null;
+  return services.find((s) => s.shortcut.toUpperCase() === q) ?? null;
 }
 
 export function findCustomersByQuery(query) {
@@ -77,9 +77,34 @@ export function findCustomersByQuery(query) {
   );
 }
 
-export function filterServicesByCategory(categoryId) {
-  if (!categoryId || categoryId === 'all') return MOCK_SERVICES;
-  return MOCK_SERVICES.filter((s) => s.category === categoryId);
+export function filterServicesByCategory(categoryId, services = MOCK_SERVICES) {
+  if (!categoryId || categoryId === 'all') return services;
+  return services.filter((s) => s.category === categoryId);
+}
+
+export function normalizeServicePrice(value, fallback = 0) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.round(parsed * 100) / 100;
+}
+
+export function mergeCatalogServices(stored) {
+  const byId = new Map((Array.isArray(stored) ? stored : []).map((item) => [item.id, item]));
+  return MOCK_SERVICES.map((seed) => {
+    const existing = byId.get(seed.id);
+    if (!existing) return { ...seed };
+    return {
+      ...seed,
+      ...existing,
+      id: seed.id,
+      name: existing.name?.trim() || seed.name,
+      shortcut: existing.shortcut?.trim() || seed.shortcut,
+      unit: existing.unit?.trim() || seed.unit,
+      category: seed.category,
+      color: seed.color,
+      price: normalizeServicePrice(existing.price, seed.price)
+    };
+  });
 }
 
 export function computeOrderTotals(items) {

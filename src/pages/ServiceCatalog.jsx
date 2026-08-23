@@ -1,10 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useOrder } from '../context/OrderContext';
-import {
-  SERVICE_CATEGORIES,
-  filterServicesByCategory,
-  findServiceByQuery
-} from '../data/mockServices';
+import { useServices } from '../context/ServicesContext';
+import { SERVICE_CATEGORIES } from '../data/mockServices';
 import { formatCurrencyDecimal } from '../utils/format';
 
 const CATEGORY_ICONS = {
@@ -16,11 +13,12 @@ const CATEGORY_ICONS = {
 
 export default function ServiceCatalog() {
   const { addService, customer } = useOrder();
+  const { filterByCategory, searchServices } = useServices();
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
 
   const services = useMemo(() => {
-    const filtered = filterServicesByCategory(category);
+    const filtered = filterByCategory(category);
     if (!query.trim()) return filtered;
     const q = query.toLowerCase();
     return filtered.filter(
@@ -28,9 +26,9 @@ export default function ServiceCatalog() {
         s.name.toLowerCase().includes(q) ||
         s.shortcut.toLowerCase().includes(q)
     );
-  }, [category, query]);
+  }, [category, query, filterByCategory]);
 
-  const quickSearch = useMemo(() => findServiceByQuery(query), [query]);
+  const quickSearch = useMemo(() => searchServices(query), [query, searchServices]);
 
   return (
     <main className="main aura-page">
